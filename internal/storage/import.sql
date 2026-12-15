@@ -10,6 +10,13 @@ WHERE NOT EXISTS (
 INSERT INTO sync_runs (account_id, run_id, observed_at, observation_day, status, payload_hash)
 SELECT account_id, run_id, observed_at, observation_day, status, payload_hash FROM batch;
 
+INSERT INTO run_languages (account_id, run_id, language)
+SELECT account_id, run_id, payload ->> 'CatalogLanguage'
+FROM batch WHERE payload ->> 'CatalogLanguage' IS NOT NULL
+UNION
+SELECT account_id, run_id, value ->> 'Language'
+FROM batch, json_each(payload, '$.Courses') WHERE status = 'complete';
+
 -- Only complete runs contribute data. An incomplete run still leaves an audit record.
 DELETE FROM batch WHERE status != 'complete';
 

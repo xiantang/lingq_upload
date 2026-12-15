@@ -106,13 +106,14 @@ func (db *Store) migrate(ctx context.Context) error {
 
 // Batch contains one account's observed data. Reuse RunID only for an identical retry.
 type Batch struct {
-	AccountID    int64
-	RunID        string
-	ObservedAt   time.Time
-	Status       string
-	Courses      []Course      `json:",omitempty"`
-	Lessons      []Lesson      `json:",omitempty"`
-	Transactions []Transaction `json:",omitempty"`
+	AccountID       int64
+	RunID           string
+	ObservedAt      time.Time
+	Status          string
+	CatalogLanguage string        `json:",omitempty"` // Set even for an empty catalog.
+	Courses         []Course      `json:",omitempty"`
+	Lessons         []Lesson      `json:",omitempty"`
+	Transactions    []Transaction `json:",omitempty"`
 }
 
 // Course describes an owned course as seen at sync time.
@@ -139,6 +140,16 @@ type Transaction struct {
 func (db *Store) Import(ctx context.Context, b Batch) error {
 	if b.ObservedAt.IsZero() {
 		return fmt.Errorf("missing observation time")
+	}
+	if b.CatalogLanguage != "" {
+		if !languageCode.MatchString(b.CatalogLanguage) {
+			return fmt.Errorf("invalid catalog language")
+		}
+		for _, c := range b.Courses {
+			if c.Language != b.CatalogLanguage {
+				return fmt.Errorf("course language differs from catalog language")
+			}
+		}
 	}
 	payload, err := json.Marshal(b)
 	if err != nil {

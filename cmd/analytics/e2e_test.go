@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,13 +18,15 @@ func TestAnalyticsCLI(t *testing.T) {
 		t.Fatalf("build analytics: %v\n%s", err, out)
 	}
 
-	run := func(args ...string) {
+	run := func(args ...string) string {
 		t.Helper()
 		cmd := exec.Command(binary, args...)
 		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
+		out, err := cmd.CombinedOutput()
+		if err != nil {
 			t.Fatalf("analytics %v: %v\n%s", args, err, out)
 		}
+		return string(out)
 	}
 	query := func(db, sql string) string {
 		t.Helper()
@@ -72,5 +75,43 @@ func TestAnalyticsCLI(t *testing.T) {
 	}
 	if got := query(legacy, "PRAGMA user_version; SELECT course_id FROM courses;"); got != "999\n7" {
 		t.Fatalf("newer database was changed: %q", got)
+	}
+
+	// Use only synthetic data. The offline path must never require credentials.
+	t.Setenv("APIKey", "")
+	catalog := filepath.Join(dir, "catalog.sqlite")
+	input := filepath.Join(dir, "batch.json")
+	for _, payload := range []string{
+		`{"AccountID":1,"RunID":"first","Status":"complete","ObservedAt":"2026-01-01T15:00:00Z",
+		  "Courses":[{"ID":42,"Language":"en","Title":"Book","Visibility":"shared"}],
+		  "Lessons":[{"ID":9,"CourseID":42,"Views":320,"Visibility":"private"}]}`,
+		`{"AccountID":1,"RunID":"second","Status":"complete","ObservedAt":"2026-01-02T15:00:00Z",
+		  "Courses":[{"ID":42,"Language":"en","Title":"Book","Visibility":"shared"}],
+		  "Lessons":[{"ID":9,"CourseID":42,"Views":327,"Visibility":"shared"}]}`,
+	} {
+		if err := os.WriteFile(input, []byte(payload), 0600); err != nil {
+			t.Fatal(err)
+		}
+		run("import", "-file", input, "-db", catalog)
+		run("import", "-file", input, "-db", catalog)
+	}
+	if got := query(catalog, "SELECT count(*) FROM sync_runs;"); got != "2" {
+		t.Fatalf("unexpected run count: %s", got)
+	}
+	backup := filepath.Join(dir, "backup.sqlite")
+	restored := filepath.Join(dir, "restored.sqlite")
+	run("backup", "-db", catalog, "-file", backup)
+	run("restore", "-file", backup, "-db", restored)
+	if !json.Valid([]byte(run("validate", "-db", restored))) {
+		t.Fatal("invalid validation report")
+	}
+	var days []struct {
+		Delta   *int `json:"view_delta"`
+		Changed int  `json:"visibility_changed"`
+	}
+	report := run("daily", "-db", restored, "-account", "1")
+	if err := json.Unmarshal([]byte(report), &days); err != nil || len(days) != 2 ||
+		days[0].Delta != nil || days[1].Delta == nil || *days[1].Delta != 7 || days[1].Changed != 1 {
+		t.Fatalf("unexpected restored history: %s", report)
 	}
 }

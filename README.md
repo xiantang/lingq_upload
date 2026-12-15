@@ -3,9 +3,10 @@
 ## Purpose
 This project automates uploading audiobooks to [LingQ](https://www.lingq.com) using the [LingQ API](https://www.lingq.com/apidocs/).
 
-It consists of two main components:
+The project includes three components:
 1. **Go downloader** - Downloads books from sites like english-e-reader.net
 2. **Python uploader** - Uploads books (EPUB + MP3s) to LingQ
+3. **Go analytics** - [Sync the owned catalog and report daily views](docs/analytics.md) or [validate and back up the database](docs/backup.md)
 
 ## Local analytics storage
 
