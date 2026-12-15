@@ -26,6 +26,12 @@ jobs:
         go-version: ${{ matrix.go-version }}
         cache: true
 
+    # Older Go linkers omit LC_UUID, which current macOS runners require.
+    # GOFLAGS also applies to the CLI built by the end-to-end test.
+    - name: Use the system linker on macOS
+      if: runner.os == 'macOS'
+      run: echo "GOFLAGS=-ldflags=-linkmode=external" >> "$GITHUB_ENV"
+
     - name: Download dependencies
       run: go mod download
 
