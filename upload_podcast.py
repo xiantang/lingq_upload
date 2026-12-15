@@ -3,21 +3,31 @@ import io
 import os
 from pathlib import Path
 
-import requests
 from dotenv import load_dotenv
 from pydub import AudioSegment
 from requests_toolbelt.multipart.encoder import MultipartEncoder
 
-from upload_policy import upload_status, verify_private_collection
+from upload_history import post_create, upload_attempt
+from upload_policy import UploadValidationError, upload_status, verify_private_collection
 
 load_dotenv()
 
 
-def processing_without_transcript(mp3, collection_id):
+def read_episode(mp3):
+    audio = AudioSegment.from_mp3(mp3)
+    if not len(audio):
+        raise UploadValidationError("The podcast contains no audio.")
+    return audio
+
+
+def processing_without_transcript(mp3, collection_id, *, attempt=None, audio=None):
     status = upload_status()
     key = os.getenv("APIKey")
     verify_private_collection(collection_id, key)
-    audio = AudioSegment.from_mp3(mp3)
+    if attempt is not None:
+        attempt.set_course(collection_id)
+    if audio is None:
+        audio = read_episode(mp3)
     chunk_length = 600 * 1000  # milliseconds
     for index, start in enumerate(range(0, len(audio), chunk_length)):
         title = f"{Path(mp3).stem}-{index}"
@@ -33,12 +43,12 @@ def processing_without_transcript(mp3, collection_id):
                 ("save", "true"),
                 ("audio", (f"{title}.mp3", chunk, "audio/mpeg")),
             ])
-            response = requests.post(
+            post_create(
                 "https://www.lingq.com/api/v3/en/lessons/import/",
+                attempt=attempt,
                 data=body,
                 headers={"Authorization": key, "Content-Type": body.content_type},
             )
-            response.raise_for_status()
             print("Uploaded", title)
 
 
@@ -48,7 +58,8 @@ def main():
     parser.add_argument("mp3", nargs="+", help="MP3 files to split and import in order.")
     args = parser.parse_args()
     for mp3 in args.mp3:
-        processing_without_transcript(mp3, args.collection_id)
+        with upload_attempt(os.getenv("APIKey"), Path(mp3).stem, "Podcast") as attempt:
+            processing_without_transcript(mp3, args.collection_id, attempt=attempt)
 
 
 if __name__ == "__main__":

@@ -13,6 +13,8 @@ See the [dashboard](web/README.md), [read-only HTTP API](internal/dashboard/READ
 The dashboard includes [point reconciliation](docs/revenue.md), [course and lesson rankings](docs/trending.md),
 [content performance](docs/performance.md), [chapter comparisons](docs/chapters.md)
 and [rights review coverage](docs/rights.md). The catalog and ledger use separate read-only syncs.
+Search the library by author, title or LingQ ID. Enable [private upload history](docs/upload-history.md)
+to see new upload attempts, including failures that never received a LingQ ID.
 
 ## Local analytics storage
 
@@ -31,6 +33,9 @@ Use `-db /path/to/analytics.sqlite` to choose another local file. The default
 `.lingq/` directory is ignored by Git. New directories and database files use
 owner-only permissions on Unix. Keep database copies and exports private.
 Initialization is offline and requires no API key.
+Before upgrading an existing installation, [back up](docs/backup.md) the
+database. Run `go run ./cmd/analytics init -db /path/to/analytics.sqlite`
+with the new version before restarting the dashboard or enabling upload history.
 
 ### Data and migration conventions
 
@@ -69,6 +74,9 @@ postAddress="https://www.lingq.com/api/v2/en/lessons/"
 
 # Optional. Only private uploads are enabled.
 status="private"
+
+# Optional. Point this at the initialized dashboard database to log new attempts.
+# LINGQ_ANALYTICS_DB="/path/to/analytics.sqlite"
 ```
 
 All Python uploaders default to `private`. Remove any old `status="shared"`

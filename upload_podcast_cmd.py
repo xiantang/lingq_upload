@@ -1,10 +1,10 @@
 import argparse
 import os
 
-import requests
 from dotenv import load_dotenv
 
-from upload_podcast import processing_without_transcript
+from upload_history import post_create, upload_attempt
+from upload_podcast import processing_without_transcript, read_episode
 from upload_policy import upload_status
 
 parser = argparse.ArgumentParser(description="A tool for uploading a podcast to LingQ.")
@@ -29,7 +29,7 @@ level_mapping = {
 header = {"Authorization": key, "Content-Type": "application/json"}
 
 
-def create_collections(title, description, tags, level, sourceURL):
+def create_collections(title, description, tags, level, sourceURL, *, attempt=None):
     status = upload_status()
     url = "https://www.lingq.com/api/v3/en/collections/"
     if description == None:
@@ -49,17 +49,25 @@ def create_collections(title, description, tags, level, sourceURL):
         "sourceURL": sourceURL,
         "status": status,
     }
-    r = requests.post(
+    return post_create(
         url,
+        attempt=attempt,
+        course=True,
         json=body,
         headers=header,
     )
-    return r.json()["id"]
+
+
+def main():
+    args = parser.parse_args()
+    upload_status()
+    audio = read_episode(args.mp3_path)
+    with upload_attempt(key, args.title, "Podcast") as attempt:
+        collectionID = create_collections(
+            args.title, args.description, ["Podcast"], "Intermediate 2", "", attempt=attempt
+        )
+        processing_without_transcript(args.mp3_path, collectionID, attempt=attempt, audio=audio)
 
 
 if __name__ == "__main__":
-    args = parser.parse_args()
-    collectionID = create_collections(
-        args.title, args.description, ["Podcast"], "Intermediate 2", ""
-    )
-    processing_without_transcript(args.mp3_path, collectionID)
+    main()

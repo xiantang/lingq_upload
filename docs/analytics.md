@@ -38,6 +38,11 @@ Retry by running sync again. Each successful fetch records a new observation
 at completion. Previously deleted courses and past changes cannot be recovered
 from a current snapshot.
 
+The catalog accepts optional author and source display names. The dashboard
+can fall back to [local upload records](upload-history.md) and recognizable
+older titles when either field is missing. These labels help find material
+and do not establish publication rights.
+
 ## Import an offline snapshot
 
 If API access is unavailable, prepare a local JSON file using a verified export
@@ -45,6 +50,8 @@ of your own catalog. One complete batch must contain the **entire catalog for
 the language**, including private lessons. Explicitly set CatalogLanguage to
 record an empty catalog. Use the actual observation time with a timezone.
 Do not substitute a course creation date or assume an unknown counter is zero.
+Optional course fields `Author` and `Source` should contain short display
+names. Omit private source URLs and licensing evidence.
 
 ```json
 {

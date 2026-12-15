@@ -4,7 +4,8 @@ import os
 import requests
 from dotenv import load_dotenv
 
-from upload_policy import upload_status
+from upload_history import checked_request, response_json
+from upload_policy import UploadValidationError, upload_status
 
 logger = logging.getLogger(__name__)
 
@@ -15,40 +16,44 @@ header = {"Authorization": key, "Content-Type": "application/json"}
 
 def generate_timestamp(lesson_id):
     upload_status()
-    logger.debug(f"Generating timestamp for lesson {lesson_id}")
-    r = requests.post(
-        "https://www.lingq.com/api/v3/en/lessons/" + str(lesson_id) + "/genaudio/",
+    checked_request(
+        requests.post,
+        f"https://www.lingq.com/api/v3/en/lessons/{lesson_id}/genaudio/",
         json={},
         headers=header,
     )
-    if r.status_code == 200:
-        logger.debug(f"Timestamp generated successfully for lesson {lesson_id}")
-    else:
-        logger.warning(f"Failed to generate timestamp for lesson {lesson_id} - Status: {r.status_code}")
+    logger.debug(f"Requested timestamp generation for lesson {lesson_id}")
 
 
-def get_lessons(collectonID):
-    url = (
-        "https://www.lingq.com/api/v3/en/collections/"
-        + str(collectonID)
-        + "/lessons/?page=1&page_size=100&sortBy=pos"
-    )
-    r = requests.get(
-        url,
-        headers=header,
-    )
-    return r.json()
+def lesson_ids_for_course(collection_id, lesson_ids=None):
+    """Use confirmed create IDs. Standalone calls require a complete course list."""
+    if lesson_ids is None:
+        response = checked_request(
+            requests.get,
+            f"https://www.lingq.com/api/v3/en/collections/{collection_id}/lessons/",
+            params={"page": 1, "page_size": 100, "sortBy": "pos"},
+            headers=header,
+            timeout=30,
+        )
+        data = response_json(response)
+        results = data.get("results") if isinstance(data, dict) else None
+        if (not isinstance(results, list) or data.get("next")
+                or data.get("count", len(results)) != len(results)):
+            raise UploadValidationError("LingQ returned an incomplete course lesson list.")
+        lesson_ids = [item.get("id") if isinstance(item, dict) else None for item in results]
+    if (
+        not lesson_ids
+        or any(type(value) is not int or value <= 0 for value in lesson_ids)
+        or len(set(lesson_ids)) != len(lesson_ids)
+    ):
+        raise UploadValidationError("Expected a nonempty list of distinct LingQ lesson IDs.")
+    return lesson_ids
 
 
-def generate_timestamp_for_course(collectonID):
+def generate_timestamp_for_course(collection_id, *, lesson_ids=None):
     upload_status()
-    lessons = get_lessons(collectonID)
-    total = len(lessons["results"])
-    logger.info(f"Generating timestamps for {total} lessons in collection {collectonID}")
-    
-    for idx, result in enumerate(lessons["results"], 1):
-        lesson_id = result["id"]
-        logger.debug(f"Processing lesson {idx}/{total}")
+    ids = lesson_ids_for_course(collection_id, lesson_ids)
+    logger.info(f"Generating timestamps for {len(ids)} lessons in collection {collection_id}")
+    for lesson_id in ids:
         generate_timestamp(lesson_id)
-    
-    logger.info(f"Timestamp generation completed for all {total} lessons")
+    logger.info(f"Requested timestamp generation for all {len(ids)} lessons")

@@ -4,8 +4,10 @@ import json
 import logging
 import os
 import sys
+from contextlib import ExitStack
 from glob import glob
 from os.path import basename
+from urllib.parse import urlsplit
 
 import ebooklib
 import requests
@@ -16,7 +18,8 @@ from requests_toolbelt.multipart.encoder import MultipartEncoder
 
 from generate_timestamp import generate_timestamp_for_course
 from update_lesson import update_metadata
-from upload_policy import upload_status
+from upload_history import checked_request, post_create, upload_attempt
+from upload_policy import UploadValidationError, upload_status
 
 # Configure logging
 logging.basicConfig(
@@ -28,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 load_dotenv()
 key = os.getenv("APIKey")
-postAddress = os.getenv("postAddress")
+postAddress = os.getenv("postAddress") or "https://www.lingq.com/api/v3/en/lessons/"
 
 parser = argparse.ArgumentParser(
     description="Upload audio books to LingQ from a structured directory.",
@@ -192,6 +195,30 @@ def discover_book_files(directory):
     return result
 
 
+def book_source(data):
+    """Prefer a plain display name, then recognize evidence in legacy metadata."""
+    for field in ("source", "sourceURL", "source_url"):
+        value = data.get(field)
+        if not isinstance(value, str) or not value.strip() or not value.isprintable():
+            continue
+        label = value.strip()
+        try:
+            url = urlsplit(label)
+        except ValueError:
+            continue
+        if url.scheme in ("http", "https") and url.hostname in (
+            "english-e-reader.net", "www.english-e-reader.net",
+        ):
+            return "English-e-reader"
+        if field == "source" and not url.scheme and not any(c in label for c in "/\\?#"):
+            if label.casefold() in ("english-e-reader", "english-e-reader.net"):
+                return "English-e-reader"
+            return label
+    if str(data.get("title", "")).strip().casefold().endswith(" - english-e-reader"):
+        return "English-e-reader"
+    return None
+
+
 def load_metadata(metadata_path, overrides=None):
     """
     Load and validate metadata.json.
@@ -201,7 +228,7 @@ def load_metadata(metadata_path, overrides=None):
         overrides: Dict with optional 'title', 'level', 'tags' to override
         
     Returns:
-        dict with keys: 'title', 'description', 'level', 'tags', 'author'
+        dict with keys: 'title', 'description', 'level', 'tags', 'author', 'source'
     """
     logger.info("Loading metadata from metadata.json")
     
@@ -215,6 +242,7 @@ def load_metadata(metadata_path, overrides=None):
         'level': data.get('level', ''),
         'tags': data.get('tags', []),
         'author': data.get('author', ''),
+        "source": book_source(data),
     }
     
     # Validate required fields
@@ -299,7 +327,7 @@ def extract_cover_from_epub(book_obj, output_dir):
         return None
 
 
-def create_collections(title, description, tags, level, sourceURL):
+def create_collections(title, description, tags, level, sourceURL, *, attempt=None):
     status = upload_status()
     url = "https://www.lingq.com/api/v3/en/collections/"
     tags.append("book")
@@ -316,130 +344,112 @@ def create_collections(title, description, tags, level, sourceURL):
         "sourceURL": sourceURL,
         "status": status,
     }
-    r = requests.post(
+    return post_create(
         url,
+        attempt=attempt,
+        course=True,
         json=body,
         headers=header,
     )
-    return r.json()["id"]
 
 
 def upload_cover(cover_path, collectonID):
     upload_status()
     logger.info("Uploading cover image to collection")
-    m = MultipartEncoder(
-        [
-            ("image", (cover_path, open(cover_path, "rb"), "image/jpg")),
-        ]
-    )
-    h = {"Authorization": key, "Content-Type": m.content_type}
-    url = "https://www.lingq.com/api/v3/en/collections/" + str(collectonID) + "/"
-    r = requests.patch(
-        url=url,
-        data=m,
-        headers=h,
-    )
-
-
-def upload_lessons(collectionID, book, listofmp3s, cover):
-    """
-    Upload lessons to LingQ collection.
-    
-    Args:
-        collectionID: LingQ collection ID
-        book: EPUB book object
-        listofmp3s: List of MP3 file paths
-        cover: List with cover path (or empty list)
-    """
-    status = upload_status()
-    MIN_CHAPTER_SIZE = 200  # Minimum chapter text length (filters out metadata pages)
-    
-    # First, try to find chapters with "split" in the name (from ebook-convert processing)
-    list_book_charpter = []
-    for c in book.get_items_of_type(ebooklib.ITEM_DOCUMENT):
-        name_lower = c.get_name().lower()
-        if "split" in name_lower:
-            # Extract plain text to check content length
-            content = c.get_content()
-            soup = BeautifulSoup(content, 'html.parser')
-            text = soup.get_text().strip()
-            
-            if len(text) >= MIN_CHAPTER_SIZE:
-                list_book_charpter.append(c)
-                logger.debug(f"Included chapter: {c.get_name()} ({len(text)} chars)")
-            else:
-                logger.debug(f"Skipped small document: {c.get_name()} ({len(text)} chars)")
-
-    # If no split chapters found, use all content documents (single-file EPUBs)
-    # Exclude common non-content pages
-    if len(list_book_charpter) == 0:
-        logger.info("No split chapters found, treating as single-file EPUB")
-        excluded_keywords = ["title", "copyright", "toc", "contents"]
-        for c in book.get_items_of_type(ebooklib.ITEM_DOCUMENT):
-            name_lower = c.get_name().lower()
-            # Exclude pages with common metadata keywords, but keep actual content
-            # Note: "index" is often actual content, not excluded
-            if not any(keyword in name_lower for keyword in excluded_keywords):
-                list_book_charpter.append(c)
-
-    logger.debug(f"Found {len(listofmp3s)} MP3 files and {len(list_book_charpter)} chapters")
-    
-    # Validate that we have chapters
-    if len(list_book_charpter) == 0:
-        raise Exception("Sorry, no valid chapters found in EPUB. The EPUB may be empty or corrupted.")
-    
-    # Validate that chapter count matches MP3 count (strict mode)
-    if len(list_book_charpter) != len(listofmp3s):
-        raise Exception(
-            f"Chapter count ({len(list_book_charpter)}) must match MP3 count ({len(listofmp3s)}). "
-            f"Please ensure you have the same number of text chapters and audio files."
+    with open(cover_path, "rb") as cover:
+        m = MultipartEncoder([("image", (cover_path, cover, "image/jpg"))])
+        checked_request(
+            requests.patch,
+            f"https://www.lingq.com/api/v3/en/collections/{collectonID}/",
+            data=m,
+            headers={"Authorization": key, "Content-Type": m.content_type},
+            expected=(200, 204),
         )
 
-    logger.info(f"Starting upload of {len(listofmp3s)} lessons")
-    
-    for idx, (doc, audiofile) in enumerate(list(zip(list_book_charpter, listofmp3s)), 1):
-        s = chapter_to_str(doc)
+
+def prepare_lessons(book, audio_files):
+    """Validate all chapter/audio pairs before a course or upload attempt exists."""
+    documents = list(book.get_items_of_type(ebooklib.ITEM_DOCUMENT))
+    split = [doc for doc in documents if "split" in doc.get_name().lower()]
+    if split:
+        # Calibre may include short metadata pages in the split sequence.
+        chapters = [
+            doc for doc in split
+            if len(BeautifulSoup(doc.get_content(), "html.parser").get_text().strip()) >= 200
+        ]
+    else:
+        excluded = ("title", "copyright", "toc", "contents")
+        chapters = [
+            doc for doc in documents
+            if not any(word in doc.get_name().lower() for word in excluded)
+        ]
+    if not chapters:
+        raise ValueError("No valid chapters found in EPUB. The EPUB may be empty or corrupted.")
+    if len(chapters) != len(audio_files):
+        raise ValueError(
+            f"Chapter count ({len(chapters)}) must match MP3 count ({len(audio_files)}). "
+            "Please ensure you have the same number of text chapters and audio files."
+        )
+
+    prepared = []
+    for idx, (doc, audiofile) in enumerate(zip(chapters, audio_files), 1):
+        text = chapter_to_str(doc)
+        if not text.strip():
+            raise ValueError(f"Chapter {idx} contains no readable paragraph text.")
+        prepared.append((text, audiofile))
+    return prepared
+
+
+def upload_lessons(collectionID, book, listofmp3s, cover, *, attempt=None):
+    """Upload a book to an existing collection."""
+    upload_status()
+    lessons = prepare_lessons(book, listofmp3s)
+    return _upload_prepared(collectionID, lessons, cover, attempt)
+
+
+def _upload_prepared(collectionID, lessons, cover, attempt):
+    status = upload_status()
+    lesson_ids = []
+    logger.info(f"Starting upload of {len(lessons)} lessons")
+    for idx, (text, audiofile) in enumerate(lessons, 1):
         mp3name = basename(audiofile)
         title = mp3name.split(".")[0]
-        logger.info(f"Creating lesson {idx}/{len(listofmp3s)}: {title}")
+        logger.info(f"Creating lesson {idx}/{len(lessons)}: {title}")
         body = {
             "title": title,
             "status": status,
             "collection": collectionID,
-            "text": s,
+            "text": text,
         }
         h = {"Authorization": key, "Content-Type": "application/json"}
         # Use v3 API endpoint (v2 is obsolete for POST)
         lesson_endpoint = postAddress.replace("/v2/", "/v3/")
-        r = requests.post(lesson_endpoint, json=body, headers=h)
-        response_data = r.json()
-        
-        # Handle API response - check if it's a dict with 'id' key
-        if isinstance(response_data, dict) and "id" in response_data:
-            lesson_id = response_data["id"]
-            logger.debug(f"Lesson created successfully (ID: {lesson_id})")
-        else:
-            logger.error(f"Failed to create lesson - API response: {response_data}")
-            raise Exception(f"Failed to create lesson. API response: {response_data}")
+        lesson_id = post_create(lesson_endpoint, attempt=attempt, json=body, headers=h)
+        if lesson_id in lesson_ids:
+            raise UploadValidationError("LingQ returned the same ID for multiple chapters.")
+        lesson_ids.append(lesson_id)
         
         logger.info(f"Uploading audio file: {basename(audiofile)}")
-        body = [
-            ("language", "en"),
-            ("audio", (audiofile, open(audiofile, "rb"), "audio/mpeg")),
-        ]
-        if len(cover) > 0:
-            body.append(("image", (cover[0], open(cover[0], "rb"), "image/jpg")))
+        with ExitStack() as files:
+            audio = files.enter_context(open(audiofile, "rb"))
+            body = [("language", "en"), ("audio", (audiofile, audio, "audio/mpeg"))]
+            if cover:
+                image = files.enter_context(open(cover[0], "rb"))
+                body.append(("image", (cover[0], image, "image/jpg")))
 
-        m = MultipartEncoder(body)
-        h = {"Authorization": key, "Content-Type": m.content_type}
-        r = requests.patch(
-            "https://www.lingq.com/api/v3/en/lessons/" + str(lesson_id) + "/",
-            data=m,
-            headers=h,
-        )
+            m = MultipartEncoder(body)
+            checked_request(
+                requests.patch,
+                f"https://www.lingq.com/api/v3/en/lessons/{lesson_id}/",
+                data=m,
+                headers={"Authorization": key, "Content-Type": m.content_type},
+                expected=(200, 204),
+                timeout=(10, 300),
+            )
+    return lesson_ids
 
 
-if __name__ == "__main__":
+def main():
     args = parser.parse_args()
     try:
         upload_status()
@@ -479,6 +489,9 @@ if __name__ == "__main__":
         # Step 3: Load EPUB
         logger.info(f"Reading EPUB: {os.path.basename(files['epub'])}")
         book = epub.read_epub(files['epub'])
+        lessons = prepare_lessons(book, files["mp3s"])
+        if not postAddress or not postAddress.strip():
+            raise ValueError("Set postAddress to the LingQ lesson endpoint before uploading.")
         
         # Step 4: Handle cover
         cover_path = files['cover']
@@ -492,45 +505,49 @@ if __name__ == "__main__":
         
         # Convert to list for compatibility with existing code
         cover = [cover_path] if cover_path else []
+        for path in files["mp3s"] + cover:
+            with open(path, "rb") as media:
+                if not media.read(1):
+                    raise ValueError(f"Empty media file: {basename(path)}")
         
         # Step 5: Prepare variables for upload
         title = metadata['title']
         description = metadata['description']
         level = metadata['level']
         tags = metadata['tags']
-        listofmp3s = files['mp3s']
-        
-        # Step 6: Create collection
-        logger.info(f"Creating collection: {title}")
-        collectionID = create_collections(
-            title, description, tags, level, "https://english-e-reader.net"
-        )
-        logger.info(f"Collection created (ID: {collectionID})")
-        
-        # Step 7: Upload cover
-        if cover:
-            upload_cover(cover[0], collectionID)
-        
-        # Step 8: Upload lessons
-        upload_lessons(collectionID, book, listofmp3s, cover)
-        logger.info("All lessons uploaded successfully")
-        
-        # Step 9: Update metadata
-        logger.info("Updating collection metadata")
-        update_metadata(collectionID, tags, level_mapping.get(level, 1))
-        
-        # Step 10: Generate timestamps
-        logger.info("Generating timestamps for lessons")
-        generate_timestamp_for_course(collectionID)
-        
+        source = metadata["source"]
+        source_url = "https://english-e-reader.net" if source == "English-e-reader" else ""
+        with upload_attempt(key, title, source, metadata["author"]) as attempt:
+            logger.info(f"Creating collection: {title}")
+            collectionID = create_collections(
+                title, description, tags, level, source_url, attempt=attempt
+            )
+            logger.info(f"Collection created (ID: {collectionID})")
+
+            if cover:
+                upload_cover(cover[0], collectionID)
+
+            lesson_ids = _upload_prepared(collectionID, lessons, cover, attempt)
+            logger.info("All lessons uploaded successfully")
+
+            logger.info("Updating collection metadata")
+            update_metadata(collectionID, tags, level_mapping.get(level, 1), lesson_ids=lesson_ids)
+
+            logger.info("Generating timestamps for lessons")
+            generate_timestamp_for_course(collectionID, lesson_ids=lesson_ids)
+
         logger.info("Book upload completed successfully")
         
     except FileNotFoundError as e:
         logger.error(f"File discovery failed: {e}")
         sys.exit(1)
     except ValueError as e:
-        logger.error(f"Metadata validation failed: {e}")
+        logger.error(f"Upload validation failed: {e}")
         sys.exit(1)
     except Exception as e:
         logger.error(f"Upload failed: {e}")
         raise
+
+
+if __name__ == "__main__":
+    main()
