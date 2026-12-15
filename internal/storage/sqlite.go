@@ -150,6 +150,7 @@ type Course struct {
 	ID                                             int64
 	Language, Title, Visibility, Level, RemoteDate string
 	Tags                                           []string `json:",omitempty"`
+	Author, Source                                 string   `json:",omitempty"`
 }
 
 // Lesson records a cumulative counter. Nil means the view count was unavailable.

@@ -277,6 +277,9 @@ func TestParseEnglishEReaderMetadata(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := parseEnglishEReaderMetadata(tt.html)
+			if got.Source != "English-e-reader" {
+				t.Errorf("Source = %q, want English-e-reader", got.Source)
+			}
 
 			if got.Title != tt.want.Title {
 				t.Errorf("Title = %q, want %q", got.Title, tt.want.Title)

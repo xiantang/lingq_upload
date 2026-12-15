@@ -15,6 +15,16 @@ jobs:
     - uses: actions/setup-python@v5
       with:
         python-version: "3.12"
+    - uses: actions/setup-go@v5
+      with:
+        go-version: "1.23"
+        cache: false
+    - name: Ensure SQLite is available for the upload history integration test
+      run: |
+        if ! command -v sqlite3 >/dev/null; then
+          sudo apt-get update
+          sudo apt-get install -y sqlite3
+        fi
     - run: python -m pip install -r requirements.txt
     - name: Test upload requests with synthetic data
       run: python -m unittest discover -s tests -v

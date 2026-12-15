@@ -232,6 +232,7 @@ func (p *EnglishEReaderProvider) downloadFile(ctx context.Context, slug string, 
 }
 
 type englishEReaderMetadata struct {
+	Source      string   `json:"source"`
 	Title       string   `json:"title"`
 	Level       string   `json:"level"`
 	Author      string   `json:"author"`
@@ -253,6 +254,7 @@ func parseEnglishEReaderMetadata(html string) englishEReaderMetadata {
 	tags := extractAll(html, `<span[^>]*class=["'][^"']*label[^"']*label-default[^"']*["'][^>]*>([^<]+)</span>`)
 
 	return englishEReaderMetadata{
+		Source:      "English-e-reader",
 		Title:       title,
 		Level:       level,
 		Author:      author,

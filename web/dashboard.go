@@ -8,12 +8,10 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
-	"lingq_upload/internal/dashboard"
 	"lingq_upload/internal/storage"
 )
 
@@ -31,33 +29,19 @@ type overview struct {
 	LastStatus       string `json:"last_sync_status"`
 }
 
-type entry struct {
-	ID                       int64
-	Title, Visibility, Level string
-	RemoteDate               string `json:"remote_date"`
-	Lessons                  int
-	Views                    *int64
-}
-
 type page struct {
 	analysis
-	Section, Heading, Query, Visibility string
-	Overview                            overview
-	Course                              entry
-	Lessons, Courses                    []entry
-	Total, Page                         int
-	PageSize                            int `json:"page_size"`
-}
-
-func (p page) PageURL(n int) string {
-	q := url.Values{"page": {strconv.Itoa(n)}, "page_size": {strconv.Itoa(p.PageSize)}}
-	if p.Query != "" {
-		q.Set("q", p.Query)
-	}
-	if p.Visibility != "" {
-		q.Set("visibility", p.Visibility)
-	}
-	return "/courses?" + q.Encode()
+	Section, Heading string
+	Filters          storage.LibraryFilters
+	Sources          []string
+	Uploads          []upload
+	History          []upload `json:"upload_history"`
+	Preview          []entry
+	Overview         overview
+	Course           entry
+	Lessons, Courses []entry
+	Total, Page      int
+	PageSize         int `json:"page_size"`
 }
 
 func number(value any) string {
@@ -89,6 +73,7 @@ func localTime(s string) string {
 
 var pages = template.Must(template.New("pages").Funcs(template.FuncMap{
 	"num": number, "local": localTime,
+	"outcome": uploadLabel, "failure": failureLabel, "duration": duration,
 	"ratio": ratio, "warning": func(s string) string { return chapterWarnings[s] },
 	"decision":  func(s string) string { return rightsDecisions[s] },
 	"endpoints": endpoints,
@@ -135,31 +120,26 @@ func Handler(db *storage.Store) http.Handler {
 		p := page{Section: r.URL.Path}
 		status := http.StatusOK
 		switch p.Section {
-		case "/", "/courses":
-			p.Heading = "课程库"
-			query, visibility, n, size, err := dashboard.ParseFilters(r.URL.Query())
-			if err != nil {
-				status = http.StatusBadRequest
-				break
-			}
-			p.Query, p.Visibility = query, visibility
-			raw, err := db.DashboardCourses(ctx, query, visibility, n, size)
-			if !decode(raw, err, &p) {
-				status = http.StatusInternalServerError
-			}
+		case "/", "/courses", "/uploads":
+			status = p.loadLibrary(ctx, db, r.URL.RawQuery)
 		case "/revenue", "/trending", "/performance", "/chapters":
 			status = p.loadReport(ctx, db, r.URL)
 		case "/reports":
 			p.Heading = "学习报告"
+			raw, err := db.DashboardOverview(ctx)
+			if !decode(raw, err, &p.Overview) {
+				status = http.StatusInternalServerError
+			}
 		case "/reviews":
 			p.Heading = "版权审核"
 			var err error
 			p.Rights, err = db.Rights(ctx)
+			p.Overview.ObservedAt = p.Rights.Sync.ObservedAt
+			p.Overview.LastSyncAt = p.Rights.Sync.LastSyncAt
+			p.Overview.LastStatus = p.Rights.Sync.LastSyncStatus
 			if err != nil {
 				status = http.StatusInternalServerError
 			}
-		case "/uploads":
-			p.Heading = "上传记录"
 		default:
 			id, err := strconv.ParseInt(strings.TrimPrefix(p.Section, "/courses/"), 10, 64)
 			if !strings.HasPrefix(p.Section, "/courses/") || err != nil || id < 1 {
@@ -173,12 +153,6 @@ func Handler(db *storage.Store) http.Handler {
 				status = http.StatusInternalServerError
 			}
 			p.Heading = p.Course.Title
-		}
-		if status == http.StatusOK && p.Course.ID == 0 && p.Section != "/revenue" && p.Section != "/performance" && p.Section != "/trending" && p.Section != "/chapters" {
-			raw, err := db.DashboardOverview(ctx)
-			if !decode(raw, err, &p.Overview) {
-				status = http.StatusInternalServerError
-			}
 		}
 		if status != http.StatusOK {
 			p = page{Section: "error", Heading: map[int]string{400: "筛选条件无效", 404: "找不到这门课程", 500: "暂时无法读取本地数据"}[status]}

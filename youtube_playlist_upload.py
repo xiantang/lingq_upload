@@ -3,11 +3,11 @@ import os
 import re
 from pathlib import Path
 
-import requests
 from dotenv import load_dotenv
 from requests_toolbelt.multipart.encoder import MultipartEncoder
 
 from generate_timestamp import generate_timestamp
+from upload_history import post_create, upload_attempt
 from upload_policy import upload_status, verify_private_collection
 
 load_dotenv()
@@ -18,13 +18,19 @@ def num_sort(path):
     return (int(number.group()) if number else float("inf"), path.name)
 
 
-def uploading(mp3, collection_id):
+def _lesson_title(mp3):
+    return mp3.stem.split("-")[0].replace("_", " ")
+
+
+def uploading(mp3, collection_id, *, attempt=None):
     status = upload_status()
     key = os.getenv("APIKey")
     verify_private_collection(collection_id, key)
+    if attempt is not None:
+        attempt.set_course(collection_id)
     mp3 = Path(mp3)
     subtitle = mp3.with_suffix(".en.srt")
-    title = mp3.stem.split("-")[0].replace("_", " ")
+    title = _lesson_title(mp3)
     with open(mp3, "rb") as audio, open(subtitle, "rb") as captions:
         body = MultipartEncoder([
             ("language", "en"),
@@ -36,12 +42,12 @@ def uploading(mp3, collection_id):
             ("audio", (mp3.name, audio, "audio/mpeg")),
             ("file", (subtitle.name, captions, "text/srt")),
         ])
-        response = requests.post(
+        lesson_id = post_create(
             "https://www.lingq.com/api/v3/en/lessons/import/", data=body,
+            attempt=attempt,
             headers={"Authorization": key, "Content-Type": body.content_type},
         )
-        response.raise_for_status()
-    generate_timestamp(response.json()["id"])
+    generate_timestamp(lesson_id)
 
 
 def main():
@@ -53,7 +59,8 @@ def main():
     if not files:
         parser.error("No MP3 files in the selected directory.")
     for mp3 in files:
-        uploading(mp3, args.collection_id)
+        with upload_attempt(os.getenv("APIKey"), _lesson_title(mp3), "YouTube") as attempt:
+            uploading(mp3, args.collection_id, attempt=attempt)
 
 
 if __name__ == "__main__":

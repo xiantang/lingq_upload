@@ -1,0 +1,111 @@
+{{define "search"}}
+{{$f := .Filters}}{{$uploads := eq .Section "/uploads"}}
+<form class="library-search" method="get" action="{{.ListPath}}" hx-push-url="true" role="search">
+<label class="search">
+<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+<input aria-label="搜索课程" placeholder="课程名称、作者或 LingQ ID" type="search" name="q" value="{{$f.Query}}">
+</label>
+<select aria-label="可见状态" name="visibility">
+<option value="">全部状态</option>
+<option value="shared" {{if eq $f.Visibility "shared"}}selected{{end}}>已分享</option>
+<option value="private" {{if eq $f.Visibility "private"}}selected{{end}}>私密</option>
+<option value="unknown" {{if eq $f.Visibility "unknown"}}selected{{end}}>未知</option>
+<option value="other" {{if eq $f.Visibility "other"}}selected{{end}}>其他</option>
+</select>
+<select aria-label="来源" name="source">
+<option value="">全部来源</option>
+{{range .Sources}}<option value="{{.}}" {{if eq $f.Source .}}selected{{end}}>{{.}}</option>{{end}}
+<option value="unknown" {{if eq $f.Source "unknown"}}selected{{end}}>来源未知</option>
+</select>
+<select aria-label="上传结果" name="outcome">
+<option value="">全部上传结果</option>
+<option value="running" {{if eq $f.Outcome "running"}}selected{{end}}>进行中</option>
+<option value="succeeded" {{if eq $f.Outcome "succeeded"}}selected{{end}}>成功</option>
+<option value="failed" {{if eq $f.Outcome "failed"}}selected{{end}}>失败</option>
+<option value="uncertain" {{if eq $f.Outcome "uncertain"}}selected{{end}}>需核对</option>
+{{if or (not $uploads) (eq $f.Outcome "unknown")}}<option value="unknown" {{if eq $f.Outcome "unknown"}}selected{{end}}>无记录</option>{{end}}
+</select>
+<input type="hidden" name="page_size" value="{{.PageSize}}">
+<fieldset class="date-range">
+<legend class="sr-only">{{if $uploads}}上传开始日期{{else}}LingQ 课程日期{{end}}</legend>
+<span>{{if $uploads}}上传日期 · SGT{{else}}LingQ 课程日期{{end}}</span>
+<input type="date" aria-label="开始日期" name="from" value="{{$f.From}}">
+<span>至</span>
+<input type="date" aria-label="结束日期" name="to" value="{{$f.To}}">
+</fieldset>
+<div class="search-actions">
+{{if .Filters.Filtered}}<a class="link" href="{{.ListPath}}">清除</a>{{end}}
+<button type="submit">筛选</button>
+</div>
+</form>
+{{end}}
+
+{{define "pagination"}}
+<footer>
+<span>共 {{num .Total}} {{if eq .Section "/uploads"}}次上传{{else}}门课程{{end}}</span><div class="flex items-center gap-3">
+{{if gt .Page 1}}<a class="pager" href="{{.PageURL (prev .Page)}}">上一页</a>{{end}}第 {{.Page}} 页{{if more .}}<a class="pager" href="{{.PageURL (next .Page)}}">下一页</a>{{end}}
+</div></footer>
+{{end}}
+
+{{define "library"}}
+<section class="card">
+{{template "search" .}}
+{{if .Courses}}
+{{template "course-list" .Courses}}
+{{else}}<div class="info text-center">{{if .Overview.ObservedAt}}没有符合条件的课程{{else}}还没有完整快照。请先运行 <code>analytics sync</code>。{{end}}</div>{{end}}
+{{template "pagination" .}}
+</section>
+<p class="note mt-4">来源和作者优先取自记录，部分旧课程按标题识别。课程日期来自 LingQ，实际上传时间以本地日志为准。</p>
+{{end}}
+
+{{define "course-list"}}
+<table aria-label="课程列表" class="library-table">
+<thead><tr><th>课程名称与来源</th><th>状态</th><th class="optional">难度</th><th>课时</th><th class="compact">浏览量</th><th class="optional">课程日期</th><th class="compact">最近上传结果</th></tr></thead>
+<tbody>
+{{range .}}<tr>
+<td><div class="flex items-center gap-3"><span class="book" aria-hidden="true"></span><div class="min-w-0">
+<a class="title" href="/courses/{{.ID}}">{{or .Title "未命名课程"}}</a>
+{{if or .Author .Source}}<small>{{if .Author}}{{.Author}}{{if .Source}} · {{end}}{{end}}{{.Source}}</small>{{end}}
+<small class="item-links">ID {{.ID}} {{template "lingq-course" .ID}}</small>
+{{if .Outcome}}<small class="mobile-outcome">上传{{outcome .Outcome}}{{if .UploadedAt}} · 上次成功 {{local .UploadedAt}}{{end}}</small>{{end}}
+</div></div></td>
+<td>{{template "badge" .Visibility}}</td><td class="optional">{{or .Level "—"}}</td>
+<td>{{num .Lessons}}</td><td class="compact">{{num .Views}}</td><td class="optional">{{or .RemoteDate "—"}}</td>
+<td class="compact">{{template "result" .Outcome}}{{if .UploadedAt}}<small>上次成功 {{local .UploadedAt}}</small>{{end}}</td>
+</tr>{{end}}</tbody></table>
+{{end}}
+
+{{define "result"}}<span class="result {{.}}">{{outcome .}}</span>{{end}}
+
+{{define "uploads"}}
+<p class="note mb-5">按上传开始时间排列，时间均为新加坡时间。结果为「需核对」时，请先在 LingQ 确认是否已上传。</p>
+<section class="card">
+{{template "search" .}}
+{{if .Uploads}}{{template "attempts" .Uploads}}
+{{else if or .Filters.Filtered (gt .Page 1)}}<div class="info text-center">没有符合条件的上传记录</div>
+{{else}}<div class="info text-center border-t border-slate-100">
+<h2>暂无本地上传日志</h2>
+<p>已同步 {{num .Overview.Courses}} 门课程。以往上传时间和结果未知。启用本地记录后，新尝试会显示在这里。</p>
+<a href="/courses?outcome=unknown" class="link">查看没有上传记录的课程 →</a>
+</div>{{end}}
+{{template "pagination" .}}
+</section>
+{{if .Preview}}<div class="report-head mt-7"><h2>已同步课程 · 上传时间未知</h2><a href="/courses?outcome=unknown" class="link">查看全部 →</a></div>
+<section class="card">{{template "course-list" .Preview}}</section>
+{{end}}
+{{end}}
+
+{{define "attempts"}}
+<div class="table-scroll"><table aria-label="上传尝试" class="attempt-list">
+<thead><tr><th>课程与来源</th><th>上传结果</th><th>开始与结束 · SGT</th><th>本次课时</th><th>分享状态</th><th>同步课时</th><th>最近同步 · SGT</th></tr></thead>
+<tbody>{{range .}}<tr>
+<td>{{if and .CourseID .LastSyncAt}}<a class="title" href="/courses/{{.CourseID}}">{{or .Title "未命名课程"}}</a>{{else}}<strong>{{or .Title "未命名课程"}}</strong>{{end}}
+<small>{{or .Source "来源未知"}}{{if .Author}} · {{.Author}}{{end}}</small>
+{{if .CourseID}}<small class="item-links">ID {{.CourseID}} {{template "lingq-course" .CourseID}}</small>{{else}}<small>尚无 LingQ 课程 ID</small>{{end}}
+<details><summary>记录编号</summary><small>{{.ID}}</small></details></td>
+<td>{{template "result" .Outcome}}{{if .ErrorCode}}<small>{{failure .ErrorCode}}</small>{{end}}</td>
+<td>{{local .StartedAt}}<small>{{if .FinishedAt}}{{local .FinishedAt}}{{else}}尚未结束{{end}}</small></td>
+<td>{{if .LessonIDs}}<details><summary>{{len .LessonIDs}} 节课</summary>{{range .LessonIDs}}<small>{{.}} {{template "lingq-reader" .}}</small>{{end}}</details>{{else}}—{{end}}</td>
+<td>{{template "badge" .Visibility}}</td><td>{{num .Lessons}}</td><td>{{local .LastSyncAt}}</td>
+</tr>{{end}}</tbody></table></div>
+{{end}}

@@ -2,10 +2,10 @@ import json
 import os
 from pathlib import Path
 
-import requests
 from requests_toolbelt.multipart.encoder import MultipartEncoder
 
 from upload_book import create_collections
+from upload_history import post_create, upload_attempt
 from upload_policy import upload_status
 
 
@@ -15,11 +15,24 @@ def upload(name):
     with open(directory / f"{directory.name}.json", "r") as file:
         data = json.load(file)
 
+    chapters = sorted(directory.rglob("*.mp3"))
+    if not chapters:
+        raise ValueError("No MP3 chapters found in the selected reader directory.")
+    for mp3 in chapters:
+        with mp3.open("rb") as audio:
+            if not audio.read(1):
+                raise ValueError(f"Empty MP3 file: {mp3.name}")
+    with upload_attempt(os.getenv("APIKey"), data["title"], "ELI", data.get("author")) as attempt:
+        _upload_chapters(chapters, data, status, attempt)
+
+
+def _upload_chapters(chapters, data, status, attempt):
     collection_id = create_collections(
-        data["title"], data["detail"], [], data["level"], "https://www.eligradedreaders.com"
+        data["title"], data["detail"], [], data["level"], "https://www.eligradedreaders.com",
+        attempt=attempt,
     )
 
-    for mp3 in sorted(directory.rglob("*.mp3")):
+    for mp3 in chapters:
         with open(mp3, "rb") as audio:
             body = MultipartEncoder([
                 ("language", "en"),
@@ -30,12 +43,12 @@ def upload(name):
                 ("save", "true"),
                 ("audio", (mp3.name, audio, "audio/mpeg")),
             ])
-            response = requests.post(
+            post_create(
                 "https://www.lingq.com/api/v3/en/lessons/import/",
+                attempt=attempt,
                 data=body,
                 headers={"Authorization": os.getenv("APIKey"), "Content-Type": body.content_type},
             )
-            response.raise_for_status()
             print("Uploaded", mp3.name)
 
 
