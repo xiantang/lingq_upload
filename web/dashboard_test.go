@@ -16,7 +16,8 @@ import (
 
 func TestDashboard(t *testing.T) {
 	ctx := context.Background()
-	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "fixture.sqlite"))
+	dbPath := filepath.Join(t.TempDir(), "fixture.sqlite")
+	db, err := storage.Open(ctx, dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +48,7 @@ func TestDashboard(t *testing.T) {
 	views := int64(1234)
 	b := storage.Batch{
 		AccountID: 1, RunID: "fixture", ObservedAt: time.Unix(1700000000, 0), Status: "complete",
-		Courses: []storage.Course{{ID: 1, Language: "en", Title: "Alice <script>", Visibility: "shared", Level: "Beginner 1"}, {ID: 2, Language: "en", Title: "Garden", Visibility: "private"}},
+		Courses: []storage.Course{{ID: 1, Language: "en", Title: "Alice <script>", Visibility: "shared", Level: "Beginner 1", Author: "Taylor", Source: "Press", RemoteDate: "2023-02-01"}, {ID: 2, Language: "en", Title: "Garden", Visibility: "private", Author: "Taylor", Source: "Press", RemoteDate: "2023-03-12"}},
 		Lessons: []storage.Lesson{
 			{ID: 101, CourseID: 1, Title: "Down the rabbit hole", Visibility: "private", Views: &views},
 			{ID: 102, CourseID: 1, Title: "A second chapter", Visibility: "shared", Views: &views},
@@ -72,12 +73,27 @@ func TestDashboard(t *testing.T) {
 	check("/courses?q=Garden", 200, "Garden", privateCourse)
 	check("/courses/1", 200, "Down the rabbit hole", course, privateLesson, sharedLesson)
 	check("/courses/2", 200, "此课程暂无课时", privateCourse)
+	if err := db.Import(ctx, storage.Batch{
+		AccountID: 1, CatalogLanguage: "en", RunID: "retry", Status: "failed",
+		ObservedAt: b.ObservedAt.Add(time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/reviews", "/courses", "/reports", "/uploads"} {
+		check(path, 200, "最近完整同步 · 2023-11-15 06:13 SGT", "最近一次同步未完成（2023-11-15 07:13 SGT）")
+	}
 	check("/reviews", 200, "尚未导入授权记录", "0 / 5", localCourse, course)
 	check("/chapters", 200, "顺序未知", course)
 	check("/chapters?course=1", 200, "含未分享课时", localLesson, course, privateLesson, sharedLesson)
 	check("/chapters?course=2", 404, "找不到这门课程")
 	check("/chapters?course=1&days=7", 200, "有效日间隔 0 / 7")
-	check("/uploads", 200, "暂无本地上传日志")
+	check("/uploads", 200, "暂无本地上传日志", "已同步课程", localCourse)
+	check("/courses?q=101", 200, localCourse)
+	check("/courses?q=Taylor&source=Press&outcome=unknown&from=2023-01-01&to=2023-12-31&page_size=1", 200,
+		`href="/courses?from=2023-01-01&amp;outcome=unknown&amp;page=2&amp;page_size=1&amp;q=Taylor&amp;source=Press&amp;to=2023-12-31"`)
+	check("/uploads?from=2025-01-10&to=2025-01-02", 400, "筛选条件无效")
+	check("/courses?source=Missing", 200, `value="Missing" selected`, "没有符合条件的课程")
+	check("/uploads?outcome=failed", 200, "没有符合条件的上传记录")
 	check("/reports", 200, "2,468")
 	check("/revenue", 200, "1,234.50")
 	check("/revenue", 200, "余额已核对")
@@ -89,6 +105,18 @@ func TestDashboard(t *testing.T) {
 	check("/performance?days=30", 200, "0 / 1")
 	check("/courses?visibility=invalid", 400, "筛选条件无效")
 	check("/courses/99", 404, "找不到这门课程")
+	const attempts = `INSERT INTO upload_attempts(account_id,attempt_id,language,course_id,title,source,
+		visibility,started_at,finished_at,outcome,lesson_ids,error_code) VALUES
+		(1,'attempt-1','en',1,'Demo <script>','Press','private','2024-01-01T11:00:00Z','2024-01-01T11:03:00Z','succeeded','[102]',NULL),
+		(1,'attempt-2','en',1,'Demo <script>','Press','private','2024-02-01T10:00:00Z','2024-02-01T10:03:00Z','uncertain','[]','transport'),
+		(1,'attempt-3','en',NULL,'Unlinked','Press','private','2024-02-01T17:00:00Z','2024-02-01T17:01:00Z','failed','[]','rejected');`
+	if out, err := exec.Command("sqlite3", "-init", os.DevNull, dbPath, attempts).CombinedOutput(); err != nil {
+		t.Fatalf("insert upload fixtures: %v %s", err, out)
+	}
+	check("/courses?q=1", 200, "上传需核对 · 上次成功 2024-01-01 19:03")
+	check("/uploads", 200, "尚无 LingQ 课程 ID", "Demo &lt;script&gt;", "服务拒绝请求", "连接中断", sharedLesson)
+	check("/courses/1", 200, "上传记录 · 2 次", "2024-01-01 19:03", "最近需核对", "attempt-2")
+	check("/uploads?outcome=failed&from=2024-02-02&to=2024-02-02", 200, "Unlinked", "共 1 次上传")
 	if os.Getenv("LINGQ_BROWSER_TEST") == "1" {
 		server := httptest.NewServer(handler)
 		defer server.Close()

@@ -27,10 +27,11 @@ FROM batch, json_each(payload, '$.Courses') WHERE true
 ON CONFLICT(account_id, course_id) DO UPDATE SET
     first_seen_at = min(first_seen_at, excluded.first_seen_at);
 
-INSERT INTO course_observations (account_id, run_id, course_id, title, visibility, level, remote_date, tags)
+INSERT INTO course_observations (account_id, run_id, course_id, title, visibility, level, remote_date, tags, author, source)
 SELECT account_id, run_id, value ->> 'ID', value ->> 'Title',
        nullif(value ->> 'Visibility', ''), nullif(value ->> 'Level', ''),
-       nullif(value ->> 'RemoteDate', ''), value -> 'Tags'
+       nullif(value ->> 'RemoteDate', ''), value -> 'Tags',
+       nullif(value ->> 'Author', ''), nullif(value ->> 'Source', '')
 FROM batch, json_each(payload, '$.Courses');
 
 INSERT INTO lessons (account_id, lesson_id, first_seen_at)

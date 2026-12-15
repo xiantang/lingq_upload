@@ -87,6 +87,7 @@ func (c client) catalog(ctx context.Context, language string, batch *storage.Bat
 		batch.Courses = append(batch.Courses, storage.Course{
 			ID: course.ID, Language: language, Title: course.Title, Level: course.Level,
 			Visibility: course.Status, RemoteDate: course.Date, Tags: course.Tags,
+			Author: catalogLabel(course.Author), Source: sourceLabel(course.Source),
 		})
 		if course.LessonsCount != nil && *course.LessonsCount == 0 {
 			continue
@@ -131,6 +132,36 @@ type item struct {
 	ViewsCount                   *int64
 	Tags                         []string
 	Duration                     *int64
+	Author, Source               json.RawMessage
+}
+
+// catalogLabel accepts optional display names only. Never copy the source
+// object (which can contain private URLs) into the dashboard database.
+func catalogLabel(raw json.RawMessage) string {
+	var name string
+	if json.Unmarshal(raw, &name) != nil {
+		var named struct{ Name string }
+		if json.Unmarshal(raw, &named) != nil {
+			return ""
+		}
+		name = named.Name
+	}
+	name = strings.TrimSpace(name)
+	if len(name) > 256 || strings.ContainsAny(name, "\r\n\x00") || strings.Contains(name, "://") {
+		return ""
+	}
+	return name
+}
+
+func sourceLabel(raw json.RawMessage) string {
+	label := catalogLabel(raw)
+	switch strings.ToLower(label) {
+	case "english-e-reader", "english-e-reader.net":
+		return "English-e-reader"
+	case "youtube":
+		return "YouTube"
+	}
+	return label
 }
 
 func (c client) list(ctx context.Context, path string) ([]item, error) {

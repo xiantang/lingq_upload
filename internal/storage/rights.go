@@ -13,9 +13,17 @@ import (
 	"time"
 )
 
+// CatalogSync identifies the snapshot and the last recorded sync attempt.
+type CatalogSync struct {
+	ObservedAt     string `json:"observed_at"`
+	LastSyncAt     string `json:"last_sync_at"`
+	LastSyncStatus string `json:"last_sync_status"`
+}
+
 // RightsReport inventories the latest complete English catalog for private review.
 type RightsReport struct {
 	runID             string
+	Sync              CatalogSync    `json:"-"`
 	AccountID         int64          `json:"account_id"`
 	AsOf              string         `json:"as_of"`
 	TotalAssets       int            `json:"total_assets"`
@@ -68,11 +76,12 @@ func (db *Store) Rights(ctx context.Context) (RightsReport, error) {
 	var snapshot struct {
 		RightsReport
 		Run string `json:"run_id"`
+		CatalogSync
 	}
 	// The ordered JSON inventory is a string here, then replaced by its hash.
 	// Include private lessons too, but exclude changing popularity counters.
-	raw, err := db.run(ctx, dashboardCatalog+rightsCatalog+`
-SELECT json_object(
+	raw, err := db.run(ctx, dashboardSync+rightsCatalog+`
+SELECT json_object(`+syncFields+`,
     'run_id', (SELECT run_id FROM latest),
     'account_id', (SELECT account_id FROM latest),
     'as_of', (SELECT observation_day FROM latest),
@@ -96,6 +105,7 @@ SELECT json_object(
 	}
 	report := snapshot.RightsReport
 	report.runID = snapshot.Run
+	report.Sync = snapshot.CatalogSync
 	for i := range report.Courses {
 		c := &report.Courses[i]
 		c.Scope = fmt.Sprintf("%x", sha256.Sum256([]byte(c.Scope)))

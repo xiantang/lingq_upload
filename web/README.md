@@ -8,16 +8,28 @@ go run ./cmd/dashboard -db .lingq/analytics.sqlite
 ```
 
 Open [the dashboard](http://127.0.0.1:8765/). The course library uses the last
-complete English snapshot. Search by title or course ID, filter by visibility
-and open a course to inspect individual lessons. The report shows the current
+complete English snapshot. Search by title, author, course ID or lesson ID.
+Filter by visibility, source, date range and upload outcome. Filters stay in
+the URL when paging. For example, `/courses?visibility=shared&outcome=unknown`
+shows shared courses without a local upload record. Dates here are LingQ
+course dates. Date filters exclude missing dates.
+
+Open `/uploads` for [local upload history](../docs/upload-history.md), including
+attempts without a course ID. Dates here are upload start dates in Singapore
+time. A course page lists its attempts, latest outcome and last successful
+upload separately. Historical courses can have an unknown upload date even
+when the sync date is known.
+
+The report shows the current
 distribution of shared content. Open `/chapters` to compare [chapter traffic](../docs/chapters.md)
 or `/reviews` to check [rights review coverage](../docs/rights.md). Evidence,
-sources, territories and reviewer details stay in the local CLI register.
+rights source references, territories and reviewer details stay in the local
+CLI register. The library shows catalog and upload source labels.
 Course titles stay in the dashboard. Use **LingQ 课程** to open a course on LingQ
 or **LingQ 阅读课文** to read a lesson in a new tab. These links use the English
 catalog's numeric IDs. Sign in to LingQ in that browser to view your private
 material. The dashboard sends no API key or lesson text with the link.
-Upload logs remain unavailable. Refresh to see a new snapshot. All pages work
+Refresh to see a new snapshot or upload attempt. All pages work
 without JavaScript. HTMX enhances navigation and search when enabled.
 
 ## Build

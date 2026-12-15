@@ -45,7 +45,7 @@ func TestCatalogOwnershipAndPagination(t *testing.T) {
 		profile:                  `{"id":1}`,
 		mine + "1":               `{"count":3,"next":"https://example.invalid","results":[{"id":10},{"id":11}]}`,
 		mine + "2":               `{"count":3,"next":null,"results":[{"id":12}]}`,
-		detail:                   `{"id":10,"sharedById":1,"title":"Story","status":"shared","lessonsCount":3,"date":"2021-01-01"}`,
+		detail:                   `{"id":10,"sharedById":1,"title":"Story","status":"shared","lessonsCount":3,"date":"2021-01-01","author":"A. Reader","source":{"name":"english-e-reader.net","url":"https://private.invalid/"}}`,
 		"/v3/en/collections/11/": `{"id":11,"sharedById":2,"lessonsCount":10}`,
 		"/v3/en/collections/12/": `{"id":12,"sharedById":1,"title":"Story","lessonsCount":0}`,
 		lessons + "1":            `{"count":3,"next":"page2","results":[{"id":5,"collectionId":10,"viewsCount":0,"status":"private","sharedById":1}]}`,
@@ -59,6 +59,9 @@ func TestCatalogOwnershipAndPagination(t *testing.T) {
 		t.Fatalf("unexpected catalog: %+v", b)
 	}
 	c, l := b.Courses[0], b.Lessons[0]
+	if c.Author != "A. Reader" || c.Source != "English-e-reader" || b.Courses[1].Source != "" {
+		t.Fatalf("unexpected source or author: %+v", c)
+	}
 	if c.Visibility != "shared" || c.RemoteDate != "2021-01-01" || l.Visibility != "private" || l.Views == nil || *l.Views != 0 {
 		t.Fatalf("inconsistent observations: %+v %+v", c, l)
 	}

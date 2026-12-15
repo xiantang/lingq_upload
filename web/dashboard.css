@@ -150,3 +150,43 @@
  .chapter-list .flag{white-space:normal}
  .reviews-list :is(td,th):first-child{position:sticky;left:0;background:white;box-shadow:1px 0 #e9eef4;width:145px;min-width:145px}
 }
+
+/* Course library and local upload history */
+.library-search{display:grid;grid-template-columns:minmax(230px,2fr) minmax(105px,0.8fr) minmax(130px,1fr) minmax(135px,1fr)}
+.library-search .search,.library-search select{min-width:0;max-width:none;width:100%}
+.date-range,.search-actions{display:flex;align-items:center;gap:10px}
+.date-range{grid-column:1 / -2;font-size:13px;color:#526277}
+.date-range input{width:155px;min-width:0;padding:0 8px}
+.search-actions{justify-content:flex-end;gap:18px}
+.library-table td,.library-table th,.attempt-list td,.attempt-list th{padding-inline:14px}
+.result,.position{font-weight:500;color:#63758b;font-size:13px}
+.result.succeeded{color:#00785f}
+.result.failed{color:#b92b30}
+.result.uncertain{color:#8a4c00}
+.result.running,.position{color:#1854c7}
+.mobile-outcome{display:none}
+.course-facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;padding:18px 20px;margin-bottom:20px}
+.course-facts dt,.attempt-list summary{color:#53657b;font-size:12px}
+.course-facts dd{margin-top:5px;font-size:14px;font-weight:500;overflow-wrap:anywhere}
+.attempt-list td:first-child{min-width:180px}
+.attempt-list summary,.history summary{cursor:pointer}
+.history>summary{padding:16px 20px;font-size:14px;font-weight:600}
+@media(max-width:820px){
+ .library-search{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .library-search .search,.date-range{grid-column:1 / -1}
+ .search-actions{grid-column:1 / -1}
+ .course-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:720px){
+ .library-search{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .library-search select{padding:0 6px;font-size:13px}
+ .library-search select[name=outcome]{grid-row:3}
+ .date-range{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:6px}
+ .date-range span:first-of-type{grid-column:1 / -1}
+ .date-range input{width:100%;font-size:12px}
+ .search-actions{grid-row:3;grid-column:2}
+ .library-table td,.library-table th{padding-inline:9px}
+ .mobile-outcome{display:block}
+ .course-facts{padding:14px;gap:12px}
+ .course-facts dd{font-size:13px}
+}

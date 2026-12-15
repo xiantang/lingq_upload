@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"lingq_upload/internal/storage"
 )
@@ -74,30 +73,43 @@ func New(db *storage.Store, assets http.Handler) http.Handler {
 				writeReport(db.Performance(r.Context(), days))
 			}
 			return
-		case path == "/api/revenue":
+		case path == "/api/revenue", path == "/api/overview", path == "/api/sync":
 			if r.URL.RawQuery != "" {
 				fail(http.StatusBadRequest)
 				return
 			}
-			writeReport(db.Revenue(r.Context(), 0))
-			return
-		case path == "/api/overview":
-			result, err = db.DashboardOverview(r.Context())
-		case path == "/api/courses":
-			values, parseErr := url.ParseQuery(r.URL.RawQuery)
-			q, visibility, page, size, filterErr := ParseFilters(values)
-			if parseErr != nil || filterErr != nil {
+			switch path {
+			case "/api/revenue":
+				writeReport(db.Revenue(r.Context(), 0))
+				return
+			case "/api/sync":
+				result, err = db.DashboardSync(r.Context())
+			default:
+				result, err = db.DashboardOverview(r.Context())
+			}
+		case path == "/api/courses", path == "/api/uploads":
+			filters, filterErr := LibraryFilters(r.URL.RawQuery)
+			if filterErr != nil {
 				fail(http.StatusBadRequest)
 				return
 			}
-			result, err = db.DashboardCourses(r.Context(), q, visibility, page, size)
-		case strings.HasPrefix(path, "/api/courses/"):
-			id, parseErr := strconv.ParseInt(strings.TrimPrefix(path, "/api/courses/"), 10, 64)
-			if parseErr != nil || id <= 0 {
+			if path == "/api/uploads" {
+				result, err = db.Uploads(r.Context(), filters)
+			} else {
+				result, err = db.Library(r.Context(), filters)
+			}
+		case strings.HasPrefix(path, "/api/courses/"), strings.HasPrefix(path, "/api/lessons/"):
+			resource, rawID, _ := strings.Cut(strings.TrimPrefix(path, "/api/"), "/")
+			id, parseErr := strconv.ParseUint(rawID, 10, 63)
+			if parseErr != nil || id == 0 || r.URL.RawQuery != "" {
 				fail(http.StatusBadRequest)
 				return
 			}
-			result, err = db.DashboardCourse(r.Context(), id)
+			if resource == "lessons" {
+				result, err = db.DashboardLesson(r.Context(), int64(id))
+			} else {
+				result, err = db.DashboardCourse(r.Context(), int64(id))
+			}
 		default:
 			fail(http.StatusNotFound)
 			return
@@ -113,26 +125,46 @@ func New(db *storage.Store, assets http.Handler) http.Handler {
 	})
 }
 
-// ParseFilters validates URL parameters shared by the HTML and JSON course lists.
-func ParseFilters(values url.Values) (query, visibility string, page, pageSize int, err error) {
-	query = strings.TrimSpace(values.Get("q"))
-	visibility = values.Get("visibility")
-	page, pageSize = 1, 25
-	if values.Has("page") {
-		page, _ = strconv.Atoi(values.Get("page"))
+// LibraryFilters parses a course or upload list query for both HTML and JSON.
+func LibraryFilters(rawQuery string) (storage.LibraryFilters, error) {
+	f := storage.LibraryFilters{Page: 1, PageSize: 25}
+	values, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return f, err
 	}
-	if values.Has("page_size") {
-		pageSize, _ = strconv.Atoi(values.Get("page_size"))
+	for name, args := range values {
+		if len(args) != 1 {
+			return f, errors.New("repeated library filter")
+		}
+		value := args[0]
+		switch name {
+		case "q":
+			f.Query = strings.TrimSpace(value)
+		case "visibility":
+			f.Visibility = value
+		case "from":
+			f.From = value
+		case "to":
+			f.To = value
+		case "source":
+			f.Source = value
+		case "outcome":
+			f.Outcome = value
+		case "page", "page_size":
+			n, err := strconv.ParseUint(value, 10, 31)
+			if err != nil {
+				return f, errors.New("invalid pagination")
+			}
+			if name == "page" {
+				f.Page = int(n)
+			} else {
+				f.PageSize = int(n)
+			}
+		default:
+			return f, errors.New("unsupported library filter")
+		}
 	}
-	if len(query) > 512 || !utf8.ValidString(query) || page < 1 || page > 1000000 || pageSize < 1 || pageSize > 100 {
-		err = errors.New("invalid course filters")
-	}
-	switch visibility {
-	case "", "private", "shared", "unknown", "other":
-	default:
-		err = errors.New("invalid visibility")
-	}
-	return
+	return f, f.Validate()
 }
 
 // ReportDays parses a report window. An omitted window defaults to lifetime.
