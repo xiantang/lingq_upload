@@ -14,6 +14,13 @@ import (
 	"testing"
 )
 
+func writeFixtureResponse(t *testing.T, w http.ResponseWriter, body []byte) {
+	t.Helper()
+	if _, err := w.Write(body); err != nil {
+		t.Errorf("write fixture response: %v", err)
+	}
+}
+
 // Test HTML samples for metadata parsing
 const (
 	fullHTMLSample = `<html>
@@ -755,7 +762,7 @@ func TestFetchPage(t *testing.T) {
 
 				w.WriteHeader(tt.statusCode)
 				if tt.statusCode == http.StatusOK {
-					w.Write([]byte(tt.response))
+					writeFixtureResponse(t, w, []byte(tt.response))
 				}
 			}))
 			defer server.Close()
@@ -848,7 +855,7 @@ func TestDownloadFile(t *testing.T) {
 
 				w.WriteHeader(tt.statusCode)
 				if tt.statusCode == http.StatusOK {
-					w.Write([]byte(tt.content))
+					writeFixtureResponse(t, w, []byte(tt.content))
 				}
 			}))
 			defer server.Close()
@@ -933,16 +940,16 @@ func TestEnglishEReaderProvider_Download_Integration(t *testing.T) {
 		switch r.URL.Path {
 		case "/book/test-book":
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(fullHTMLSample))
+			writeFixtureResponse(t, w, []byte(fullHTMLSample))
 		case "/download":
 			format := r.URL.Query().Get("format")
 			switch format {
 			case "epub":
 				w.WriteHeader(http.StatusOK)
-				w.Write([]byte("fake epub content"))
+				writeFixtureResponse(t, w, []byte("fake epub content"))
 			case "mp3":
 				w.WriteHeader(http.StatusOK)
-				w.Write([]byte("fake mp3 content"))
+				writeFixtureResponse(t, w, []byte("fake mp3 content"))
 			case "cue":
 				w.WriteHeader(http.StatusNotFound)
 			case "mp3zip":
@@ -950,10 +957,20 @@ func TestEnglishEReaderProvider_Download_Integration(t *testing.T) {
 				w.WriteHeader(http.StatusOK)
 				buf := new(bytes.Buffer)
 				zipWriter := zip.NewWriter(buf)
-				file, _ := zipWriter.Create("track01.mp3")
-				file.Write([]byte("fake mp3 track"))
-				zipWriter.Close()
-				w.Write(buf.Bytes())
+				file, err := zipWriter.Create("track01.mp3")
+				if err != nil {
+					t.Errorf("create fixture track: %v", err)
+					return
+				}
+				if _, err := file.Write([]byte("fake mp3 track")); err != nil {
+					t.Errorf("write fixture track: %v", err)
+					return
+				}
+				if err := zipWriter.Close(); err != nil {
+					t.Errorf("finish fixture archive: %v", err)
+					return
+				}
+				writeFixtureResponse(t, w, buf.Bytes())
 			default:
 				w.WriteHeader(http.StatusNotFound)
 			}
@@ -1023,12 +1040,12 @@ func TestEnglishEReaderProvider_Download_RealIntegration(t *testing.T) {
 	<a href="download?link=test-integration-book&format=epub">EPUB</a>
 </body>
 </html>`
-			w.Write([]byte(html))
+			writeFixtureResponse(t, w, []byte(html))
 		case "/download":
 			format := r.URL.Query().Get("format")
 			if format == "epub" {
 				w.WriteHeader(http.StatusOK)
-				w.Write([]byte("fake epub binary data"))
+				writeFixtureResponse(t, w, []byte("fake epub binary data"))
 			} else {
 				w.WriteHeader(http.StatusNotFound)
 			}
