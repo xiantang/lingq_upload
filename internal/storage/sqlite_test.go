@@ -163,3 +163,26 @@ func TestLargeBatch(t *testing.T) {
 	}
 	checkSQL(t, db, "SELECT count(*) FROM lesson_observations; PRAGMA foreign_key_check;", "6001")
 }
+
+func TestOpenReadOnly(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "test.sqlite")
+	if _, err := OpenReadOnly(ctx, path); err == nil {
+		t.Fatal("opened a missing database")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("read-only open created a database")
+	}
+	writer := openTestStore(t)
+	reader, err := OpenReadOnly(ctx, writer.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reader.Import(ctx, sample()); err == nil {
+		t.Fatal("read-only import succeeded")
+	}
+	if err := writer.Import(ctx, sample()); err != nil {
+		t.Fatal(err)
+	}
+	checkSQL(t, reader, "SELECT count(*) FROM lessons;", "1")
+}

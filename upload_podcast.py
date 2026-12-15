@@ -1,67 +1,55 @@
+import argparse
+import io
 import os
-import traceback
-from glob import glob
+from pathlib import Path
 
 import requests
 from dotenv import load_dotenv
 from pydub import AudioSegment
 from requests_toolbelt.multipart.encoder import MultipartEncoder
 
+from upload_policy import upload_status, verify_private_collection
+
 load_dotenv()
-key = os.getenv("APIKey")
-collectionID = "1696280"
 
 
-folder = "luke/*.mp3"
-listofmp3s = glob(folder)
-newmp3s = listofmp3s[206:306]
-
-
-def processing_without_transcript(mp3):
-    basename = os.path.basename(mp3)
-    title = basename.replace(".mp3", "")
-    print(title)
+def processing_without_transcript(mp3, collection_id):
+    status = upload_status()
+    key = os.getenv("APIKey")
+    verify_private_collection(collection_id, key)
     audio = AudioSegment.from_mp3(mp3)
-    chunk_length = 600 * 1000  # in milliseconds
-    chunks = [audio[i : i + chunk_length] for i in range(0, len(audio), chunk_length)]
-    # split mp3
-    print("start to split audio")
-    for i, chunk in enumerate(chunks):
-        t = f"luke_back/{title}-{i}.mp3"
-        chunk.export(t, format="mp3")
-    chunks = glob(f"luke_back/{title}-*.mp3")
-    for chunk in chunks:
-        newname = os.path.basename(chunk)
-        title = newname.replace(".mp3", "")
-        body = [
-            ("language", "en"),
-            ("collection", str(collectionID)),
-            ("isHidden", "true"),
-            ("title", title.replace("-", " ")),
-            ("save", "true"),
-            ("audio", (chunk, open(chunk, "rb"), "audio/mpeg")),
-        ]
-        m = MultipartEncoder(body)
-        h = {
-            "Authorization": key,
-            "Content-Type": m.content_type,
-            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36",
-        }
+    chunk_length = 600 * 1000  # milliseconds
+    for index, start in enumerate(range(0, len(audio), chunk_length)):
+        title = f"{Path(mp3).stem}-{index}"
+        with io.BytesIO() as chunk:
+            audio[start : start + chunk_length].export(chunk, format="mp3")
+            chunk.seek(0)
+            body = MultipartEncoder([
+                ("language", "en"),
+                ("collection", str(collection_id)),
+                ("status", status),
+                ("isHidden", "true"),
+                ("title", title.replace("-", " ")),
+                ("save", "true"),
+                ("audio", (f"{title}.mp3", chunk, "audio/mpeg")),
+            ])
+            response = requests.post(
+                "https://www.lingq.com/api/v3/en/lessons/import/",
+                data=body,
+                headers={"Authorization": key, "Content-Type": body.content_type},
+            )
+            response.raise_for_status()
+            print("Uploaded", title)
 
-        r = requests.post(
-            "https://www.lingq.com/api/v3/en/lessons/import/", data=m, headers=h
-        )
-        print("success " + title)
-        print(r.text)
-        # lesson_id = r.json()["id"]
+
+def main():
+    parser = argparse.ArgumentParser(description="Add MP3s to a private LingQ course.")
+    parser.add_argument("--collection-id", type=int, required=True)
+    parser.add_argument("mp3", nargs="+", help="MP3 files to split and import in order.")
+    args = parser.parse_args()
+    for mp3 in args.mp3:
+        processing_without_transcript(mp3, args.collection_id)
 
 
 if __name__ == "__main__":
-    for mp3 in newmp3s:
-        try:
-            processing_without_transcript(mp3)
-        except Exception as error:
-            print(traceback.format_exc())
-    print(collectionID)
-
-    # generate_timestamp_for_course(collectionID)
+    main()

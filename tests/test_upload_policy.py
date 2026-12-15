@@ -1,0 +1,174 @@
+"""Exercise the real request builders without local credentials, media or network."""
+
+import io
+import os
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import MagicMock, Mock, patch
+
+
+SETTINGS = {
+    "APIKey": "Token synthetic",
+    "postAddress": "https://example.invalid/v3/lessons/",
+    "PATH": os.defpath,
+}
+
+# The legacy uploaders load credentials on import.
+with patch.dict(os.environ, SETTINGS, clear=True), patch("dotenv.load_dotenv"):
+    with patch("requests.sessions.Session.request", side_effect=AssertionError("HTTP on import")):
+        import generate_timestamp
+        import update_lesson
+        import upload_book
+        import upload_eligradedreaders
+        import upload_podcast
+        import upload_podcast_cmd
+        import youtube_playlist_upload
+
+
+class UploadPolicyTests(unittest.TestCase):
+    def setUp(self):
+        environment = patch.dict(os.environ, SETTINGS, clear=True)
+        environment.start()
+        self.addCleanup(environment.stop)
+
+        transport = patch("requests.sessions.Session.request")
+        self.request = transport.start()
+        self.addCleanup(transport.stop)
+        self.request.return_value.status_code = 200
+        self.request.return_value.json.return_value = {
+            "id": 42, "status": "private", "results": [{"id": 7}]
+        }
+
+    def test_unsafe_settings_stop_all_write_paths(self):
+        cases = [
+            (upload_book.create_collections, ("Test", "", [], "Beginner 1", "")),
+            (upload_book.upload_cover, ("cover.jpg", 42)),
+            (upload_book.upload_lessons, (42, None, [], [])),
+            (upload_podcast_cmd.create_collections, ("Test", "", [], "Beginner 1", "")),
+            (upload_podcast.processing_without_transcript, ("sample.mp3", 42)),
+            (upload_eligradedreaders.upload, ("sample",)),
+            (youtube_playlist_upload.uploading, ("sample.mp3", 42)),
+            (update_lesson.update_metadata, (42, [], 1)),
+            (generate_timestamp.generate_timestamp, (7,)),
+            (generate_timestamp.generate_timestamp_for_course, (42,)),
+        ]
+        for status in ("shared", "public", "", "PRIVATE", " private "):
+            os.environ["status"] = status
+            for func, args in cases:
+                with self.subTest(status=status, func=func):
+                    reason = "rights clearance and human approval" if status == "shared" else "Invalid"
+                    with self.assertRaisesRegex(ValueError, reason):
+                        func(*args)
+                    self.request.assert_not_called()
+
+    def test_book_defaults_to_private_through_metadata_updates(self):
+        chapter = Mock(content="<p>Sample text</p>")
+        chapter.get_name.return_value = "sample.xhtml"
+        book = Mock()
+        book.get_items_of_type.return_value = [chapter]
+        collection = upload_book.create_collections("Sample", "", [], "Beginner 1", "")
+        with patch("builtins.open", return_value=io.BytesIO(b"sample")):
+            upload_book.upload_lessons(collection, book, ["sample.mp3"], [])
+        update_lesson.update_metadata(collection, ["fiction"], 1)
+
+        bodies = [
+            call.kwargs["json"]
+            for call in self.request.call_args_list
+            if call.kwargs["method"].lower() == "post"
+        ]
+        self.assertEqual([body.get("status") for body in bodies], ["private", "private", None, None])
+        self.assertEqual(bodies[2], {"ids": [7], "add_shelves": ["books"], "add_tags": ["fiction"]})
+        self.assertEqual(bodies[3], {"ids": [7], "level": 1})
+
+    def test_private_multipart_imports(self):
+        os.environ["status"] = "private"
+        podcast = upload_podcast_cmd.create_collections("Test", "", [], "Beginner 1", "")
+
+        with TemporaryDirectory() as temp, patch("builtins.print"):
+            root = Path(temp)
+            episode = root / "episode.mp3"
+            episode.write_bytes(b"audio")
+            (root / "episode.en.srt").write_text("captions")
+            # Only the freshly encoded chunk belongs in the podcast upload.
+            (root / "episode-1.mp3").write_bytes(b"stale chunk")
+            audio = MagicMock()
+            audio.__len__.return_value = 1
+            with patch.object(upload_podcast.AudioSegment, "from_mp3", return_value=audio):
+                upload_podcast.processing_without_transcript(episode, podcast)
+            audio.__getitem__.return_value.export.assert_called_once()
+
+            book = root / "reader"
+            book.mkdir()
+            (book / "reader.json").write_text(
+                '{"title":"Sample","detail":"Test","level":"Beginner 1"}'
+            )
+            (book / "chapter.mp3").write_bytes(b"book audio")
+            sibling = root / "reader-old"
+            sibling.mkdir()
+            (sibling / "other.mp3").write_bytes(b"unrelated")
+            upload_eligradedreaders.upload(book)
+            youtube_playlist_upload.uploading(episode, 42)
+
+        requests = [call.kwargs for call in self.request.call_args_list]
+        collections = [r["json"] for r in requests if r["url"].endswith("/collections/")]
+        self.assertEqual([c["status"] for c in collections], ["private", "private"])
+        imports = [dict(r["data"].fields) for r in requests if r["url"].endswith("/import/")]
+        self.assertEqual(len(imports), 3)
+        self.assertEqual([f["audio"][0] for f in imports], [
+            "episode-0.mp3", "chapter.mp3", "episode.mp3",
+        ])
+        self.assertEqual(imports[0]["collection"], str(podcast))
+        self.assertEqual(imports[2]["file"][0], "episode.en.srt")
+        checks = [r for r in requests if r["method"].lower() == "get"]
+        self.assertEqual(len(checks), 2)
+        for check in checks:
+            self.assertEqual(check["url"], "https://www.lingq.com/api/v3/en/collections/42/")
+            self.assertEqual(check["headers"]["Authorization"], SETTINGS["APIKey"])
+            self.assertFalse(check["allow_redirects"])
+        for fields in imports:
+            self.assertEqual(fields["status"], "private")
+            self.assertEqual(fields["isHidden"], "true")
+
+    def test_existing_destinations_require_an_explicit_positive_id(self):
+        for module in (upload_podcast, youtube_playlist_upload):
+            with patch("sys.argv", ["script", "sample"]), patch("sys.stderr", io.StringIO()):
+                with self.assertRaises(SystemExit) as error:
+                    module.main()
+                self.assertEqual(error.exception.code, 2)
+
+        for func in (upload_podcast.processing_without_transcript, youtube_playlist_upload.uploading):
+            for course_id in (0, -1, None, True, "42"):
+                with self.assertRaisesRegex(ValueError, "positive integer"):
+                    func("sample.mp3", course_id)
+            with patch.dict(os.environ, {"APIKey": ""}):
+                with self.assertRaisesRegex(ValueError, "APIKey"):
+                    func("sample.mp3", 42)
+        self.request.assert_not_called()
+
+    def test_existing_destinations_reject_unverified_visibility_before_writes(self):
+        cases = [
+            (200, {"id": 42, "status": "shared"}),
+            (200, {"id": 42, "status": "unknown"}),
+            (200, {"id": 42}),
+            (200, {"id": 24, "status": "private"}),
+            (200, {"id": 42.0, "status": "private"}),
+            (200, None),
+            (200, []),
+            (302, {"id": 42, "status": "private"}),
+            (403, {"id": 42, "status": "private"}),
+        ]
+        for func in (upload_podcast.processing_without_transcript, youtube_playlist_upload.uploading):
+            for code, detail in cases:
+                with self.subTest(func=func, code=code, detail=detail):
+                    self.request.reset_mock()
+                    self.request.return_value.status_code = code
+                    self.request.return_value.json.return_value = detail
+                    with self.assertRaisesRegex(ValueError, "target collection"):
+                        func("sample.mp3", 42)
+                    self.request.assert_called_once()
+                    self.assertEqual(self.request.call_args.kwargs["method"].lower(), "get")
+
+
+if __name__ == "__main__":
+    unittest.main()

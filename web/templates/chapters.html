@@ -1,0 +1,46 @@
+{{define "chapter-notes"}}
+{{range .Warnings}}<span class="flag">{{warning .}}</span>{{else}}<span class="note">—</span>{{end}}
+{{end}}
+
+{{define "chapters"}}
+{{template "periods" .}}
+{{$r := .Chapters}}
+<p class="note mb-5">{{if .Days}}{{$r.Start}} 至 {{$r.AsOf}} · 有效日间隔 {{$r.CoveredDays}} / {{.Days}} · 新增浏览量{{else}}截至 {{or $r.AsOf "—"}} · 累计浏览量{{end}} · {{len $r.Courses}} 门含已分享课时的课程</p>
+{{if and .Days (lt $r.CoveredDays .Days)}}<p class="notice">快照不足。新增浏览量需要连续 {{next .Days}} 天的完整记录，缺失数据以「—」表示。<a class="link" href="/chapters{{if .Chapter.ID}}?course={{.Chapter.ID}}{{end}}">查看累计数据</a></p>{{end}}
+<p class="note mb-5">末章浏览量 ÷ 首章浏览量仅反映章节流量差异，不能代表完读率。按 LingQ 目录顺序比较，播客可能按发布时间倒序排列。</p>
+{{if .Chapter.ID}}
+{{$c := .Chapter}}
+<div class="report-head"><a class="link" href="/chapters?days={{.Days}}">← 所有课程</a><a class="link" href="/courses/{{$c.ID}}">课程详情 →</a></div>
+<section class="card report">
+<h2>{{$c.Title}} <small class="item-links">ID {{$c.ID}} {{template "lingq-course" $c.ID}}</small></h2>
+<div class="chapter-summary">
+{{$values := endpoints $c}}
+<span>首章 <b>{{num (index $values 0)}}</b></span>
+<span>末章 <b>{{num (index $values 1)}}</b></span>
+<span>末章 / 首章 <b>{{ratio $c.Ratio}}</b></span>
+{{if $c.Warnings}}{{template "chapter-notes" $c}}{{end}}
+</div>
+<div class="table-scroll"><table aria-label="章节浏览量">
+<thead><tr><th>目录顺序与课时</th><th>状态</th><th>{{if .Days}}新增{{else}}累计{{end}}浏览量</th></tr></thead>
+<tbody>{{range $c.Chapters}}
+<tr><td><a class="rank-name" href="/courses/{{$c.ID}}#lesson-{{.ID}}"><b>{{num .Position}}</b>{{or .Title "未命名课时"}}</a>
+<small class="item-links ml-10">{{template "lingq-reader" .ID}}</small></td>
+<td>{{template "badge" .Visibility}}</td>
+<td>{{if and .Views $.Peak}}<progress aria-label="与本课程最高浏览量比较" value="{{.Views}}" max="{{$.Peak}}"></progress>{{end}}{{num .Views}}</td></tr>
+{{end}}</tbody></table></div></section>
+{{else}}
+<section class="card report">
+<h2>首末章流量对比</h2>
+<div class="table-scroll"><table class="chapter-list" aria-label="首末章流量对比">
+<thead><tr><th>课程 · 点击查看各章节</th><th>末章 / 首章</th><th>首章</th><th>末章</th><th>课时</th><th>提示</th></tr></thead>
+<tbody>{{range $r.Courses}}{{$values := endpoints .}}
+<tr><td><a class="link" href="/chapters?course={{.ID}}&days={{$.Days}}">{{or .Title "未命名课程"}}</a>
+<small class="item-links">ID {{.ID}} {{template "lingq-course" .ID}}</small>
+<small class="phone-only">{{len .Chapters}} 节课 · 首章 {{num (index $values 0)}} · 末章 {{num (index $values 1)}}</small></td>
+<td>{{ratio .Ratio}}</td><td>{{num (index $values 0)}}</td><td>{{num (index $values 1)}}</td>
+<td>{{len .Chapters}}</td><td class="flags">{{template "chapter-notes" .}}</td></tr>
+{{else}}<tr><td colspan="6">当前没有已分享的课时</td></tr>{{end}}
+</tbody></table></div>
+<p>仅比较同一观测期、顺序明确且完整分享的多章节课程。前后观测不一致、缺少数据或首章浏览量为零时隐藏比值。</p></section>
+{{end}}
+{{end}}

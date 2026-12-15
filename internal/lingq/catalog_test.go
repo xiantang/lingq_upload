@@ -49,7 +49,7 @@ func TestCatalogOwnershipAndPagination(t *testing.T) {
 		"/v3/en/collections/11/": `{"id":11,"sharedById":2,"lessonsCount":10}`,
 		"/v3/en/collections/12/": `{"id":12,"sharedById":1,"title":"Story","lessonsCount":0}`,
 		lessons + "1":            `{"count":3,"next":"page2","results":[{"id":5,"collectionId":10,"viewsCount":0,"status":"private","sharedById":1}]}`,
-		lessons + "2":            `{"count":3,"results":[{"id":6,"collectionId":10},{"id":7,"collectionId":10,"sharedById":2}]}`,
+		lessons + "2":            `{"count":3,"results":[{"id":7,"collectionId":10,"sharedById":2},{"id":6,"collectionId":10}]}`,
 	})
 	b, err := fetchCatalog(context.Background(), base, "Token fake-key", "en")
 	if err != nil {
@@ -65,9 +65,26 @@ func TestCatalogOwnershipAndPagination(t *testing.T) {
 	if b.Lessons[1].Views != nil || b.Lessons[1].Visibility != "" {
 		t.Fatal("missing fields must stay unknown")
 	}
+	if l.ChapterPosition == nil || *l.ChapterPosition != 1 ||
+		b.Lessons[1].ChapterPosition == nil || *b.Lessons[1].ChapterPosition != 3 {
+		t.Fatal("positions must preserve pagination and gaps from other owners")
+	}
 	again, err := fetchCatalog(context.Background(), base, "fake-key", "en")
 	if err != nil || !reflect.DeepEqual(b, again) {
 		t.Fatalf("rerun changed catalog: %v", err)
+	}
+}
+
+func TestFilteredFinalChapter(t *testing.T) {
+	base := catalogServer(t, map[string]string{
+		profile:       `{"id":1}`,
+		mine + "1":    `{"count":1,"results":[{"id":10}]}`,
+		detail:        `{"id":10,"sharedById":1,"lessonsCount":2}`,
+		lessons + "1": `{"count":2,"results":[{"id":5,"collectionId":10},{"id":6,"collectionId":10,"sharedById":2}]}`,
+	})
+	b, err := fetchCatalog(context.Background(), base, "fake-key", "en")
+	if err != nil || len(b.Lessons) != 1 || b.Lessons[0].ChapterPosition != nil {
+		t.Fatalf("filtered tail must disable endpoint comparisons: %+v, %v", b, err)
 	}
 }
 
@@ -168,5 +185,33 @@ func TestRejectInvalidInputsBeforeNetwork(t *testing.T) {
 		if _, err := FetchCatalog(context.Background(), tc.key, tc.lang); err == nil {
 			t.Fatal("expected input validation error")
 		}
+	}
+}
+
+func TestCatalogTagsAndDuration(t *testing.T) {
+	base := catalogServer(t, map[string]string{
+		profile:    `{"id":1}`,
+		mine + "1": `{"count":1,"results":[{"id":10}]}`,
+		detail:     `{"id":10,"sharedById":1,"tags":["adventure","经典"]}`,
+		lessons + "1": `{"count":3,"results":[
+			{"id":1,"collectionId":10,"duration":3702},
+			{"id":2,"collectionId":10,"duration":0},
+			{"id":3,"collectionId":10,"duration":null}
+		]}`,
+	})
+	b, err := fetchCatalog(context.Background(), base, "fake-key", "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(b.Courses[0].Tags, []string{"adventure", "经典"}) {
+		t.Fatalf("missing course tags: %+v", b.Courses[0])
+	}
+	for i, want := range []int64{3702, 0} {
+		if got := b.Lessons[i].DurationSeconds; got == nil || *got != want {
+			t.Errorf("incorrect audio duration on lesson %d", i)
+		}
+	}
+	if b.Lessons[2].DurationSeconds != nil {
+		t.Fatal("unknown duration became a number")
 	}
 }

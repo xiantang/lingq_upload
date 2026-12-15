@@ -83,20 +83,19 @@ python3 upload_book.py downloads/my-book --title "My Book" --tags "fiction,class
 
 **Run podcast uploader:**
 ```bash
-python3 upload_podcast.py -a <audio_folder> -t "Podcast Title"
-python3 upload_podcast_cmd.py  # CLI version
+python3 upload_podcast.py --collection-id 123456 episode.mp3
+python3 upload_podcast_cmd.py -p episode.mp3 -t "Podcast Title"  # New private course
 ```
 
 **Run YouTube playlist uploader:**
 ```bash
-python3 youtube_playlist_upload.py
+python3 youtube_playlist_upload.py --collection-id 123456 ./playlist
 ```
 
 **Test:**
 ```bash
-# No tests currently exist
-# To run a single test (when tests are added):
-python3 -m pytest tests/test_upload.py::test_create_collections -v
+python3 -m pip install -r requirements.txt
+python3 -m unittest discover -s tests -v
 ```
 
 **Lint:**
@@ -113,7 +112,7 @@ Create a `.env` file in the project root (see `.env_example`):
 ```bash
 APIKey="Token [your-api-key-from-lingq.com/accounts/apikey]"
 postAddress="https://www.lingq.com/api/v2/en/lessons/"
-status="shared"  # or "private" for copyrighted material
+status="private"  # Optional. Shared uploads are disabled.
 ```
 
 ## Code Style Guidelines
@@ -353,7 +352,7 @@ The Go downloader automatically splits single-file EPUBs into chaptered structur
 - Example: `TestProcess_MultipleMp3Files` tests audio processing
 
 **Python:**
-- No tests currently exist
+- Upload policy tests use synthetic settings and mock HTTP requests.
 - When adding tests:
   - Use `pytest` as test framework
   - Place tests in `tests/` directory
@@ -387,7 +386,7 @@ The Go downloader automatically splits single-file EPUBs into chaptered structur
 
 **Go:** Standard library only (Go 1.21+)
 
-**Python:** (inferred - no requirements.txt exists)
+**Python:** Install from `requirements.txt`.
 - requests
 - requests-toolbelt
 - python-dotenv
@@ -395,4 +394,4 @@ The Go downloader automatically splits single-file EPUBs into chaptered structur
 - ebooklib
 - pydub
 
-When adding dependencies, create `requirements.txt` or `pyproject.toml`.
+When adding dependencies, update `requirements.txt`.

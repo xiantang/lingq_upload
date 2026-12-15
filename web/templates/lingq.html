@@ -1,0 +1,5 @@
+{{/* The catalog's url fields point to API endpoints. Use the English web
+     routes with numeric IDs only, leaving authentication to the browser. */}}
+{{define "lingq-course"}}{{if gt . 0}}<a class="lingq-link" href="https://www.lingq.com/en/learn/en/web/library/course/{{.}}" target="_blank" rel="noopener noreferrer" hx-boost="false" aria-label="在 LingQ 打开课程 {{.}}（新标签页）">LingQ 课程{{template "external-icon"}}</a>{{end}}{{end}}
+{{define "lingq-reader"}}{{if gt . 0}}<a class="lingq-link" href="https://www.lingq.com/en/learn/en/web/reader/{{.}}" target="_blank" rel="noopener noreferrer" hx-boost="false" aria-label="在 LingQ 阅读课文 {{.}}（新标签页）">LingQ 阅读课文{{template "external-icon"}}</a>{{end}}{{end}}
+{{define "external-icon"}}<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4 10 14M10 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5"/></svg>{{end}}

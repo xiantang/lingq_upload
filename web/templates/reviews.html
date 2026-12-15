@@ -1,0 +1,25 @@
+{{define "reviews"}}
+<dl class="metrics">
+<div><dt>已审核素材</dt><dd>{{num .ReviewedAssets}} / {{num .TotalAssets}}</dd></div>
+<div><dt>待核实课程</dt><dd>{{num .PendingCourses}}</dd></div>
+<div><dt>受限课程</dt><dd>{{num .RestrictedCourses}}</dd></div>
+<div><dt>已核实课程</dt><dd>{{num .ClearedCourses}}</dd></div>
+</dl>
+{{if not .ReviewedAssets}}<div class="notice"><strong>尚未导入授权记录</strong><br>分享状态和来源链接无法证明商业再分发授权。请在本机私有台账中记录证据、适用地区、审核人和日期。</div>{{end}}
+<section class="card report">
+<h2>授权清单 · {{len .Courses}} 门课程</h2>
+<p class="!pt-0">包括已分享课程，以及含已分享课时的其他课程。每门课程核对五项素材。此页只显示审核结果，不会修改 LingQ 分享状态。</p>
+<div class="table-scroll"><table class="reviews-list" aria-label="授权清单">
+<thead><tr><th>课程与建议操作</th><th>已分享课时</th><th>原文</th><th>版本</th><th>翻译</th><th>音频</th><th>封面</th><th>课程状态</th></tr></thead>
+<tbody>{{range .Courses}}
+<tr><td><a class="link" href="/courses/{{.ID}}">{{or .Title "未命名课程"}}</a>
+<small class="item-links">ID {{.ID}} {{template "lingq-course" .ID}}</small>
+<small>{{if eq .Decision "restricted"}}建议暂停分享，替换受限素材或取得授权{{else if eq .Decision "cleared"}}保留证据，素材或地区变动后复核{{else if eq .ReviewedAssets 5}}建议暂停分享，核对授权地区差异{{else}}建议暂停分享，核实缺失的授权{{end}}</small></td>
+<td>{{num .SharedLessons}}</td>
+{{range .Assets}}<td><span class="decision {{.Decision}}">{{decision .Decision}}</span></td>{{end}}
+<td><span class="badge {{if eq .Decision "cleared"}}shared{{end}}">{{decision .Decision}}</span></td></tr>
+{{else}}<tr><td colspan="8">尚无需要审核的课程</td></tr>{{end}}
+</tbody></table></div>
+<p>已审核素材包括有证据的受限和不适用项。公开分享仍需单独人工批准。</p>
+</section>
+{{end}}

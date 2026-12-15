@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"lingq_upload/internal/storage"
 )
 
 func TestAnalyticsCLI(t *testing.T) {
@@ -87,7 +89,10 @@ func TestAnalyticsCLI(t *testing.T) {
 		  "Lessons":[{"ID":9,"CourseID":42,"Views":320,"Visibility":"private"}]}`,
 		`{"AccountID":1,"RunID":"second","Status":"complete","ObservedAt":"2026-01-02T15:00:00Z",
 		  "Courses":[{"ID":42,"Language":"en","Title":"Book","Visibility":"shared"}],
-		  "Lessons":[{"ID":9,"CourseID":42,"Views":327,"Visibility":"shared"}]}`,
+		  "Lessons":[{"ID":9,"CourseID":42,"Views":327,"Visibility":"shared"}],
+          "ExpectedBalanceHundredths":100,
+          "Transactions":[{"ID":33,"Kind":"RW","AmountHundredths":500,"OccurredAt":"2026-01-01"},
+                          {"ID":34,"Kind":"MA","AmountHundredths":-400,"OccurredAt":"2026-01-02"}]}`,
 	} {
 		if err := os.WriteFile(input, []byte(payload), 0600); err != nil {
 			t.Fatal(err)
@@ -98,12 +103,69 @@ func TestAnalyticsCLI(t *testing.T) {
 	if got := query(catalog, "SELECT count(*) FROM sync_runs;"); got != "2" {
 		t.Fatalf("unexpected run count: %s", got)
 	}
+	if err := os.WriteFile(input, []byte(`{"entries":[{"id":34,"kind":"cashout","currency":"USD","gross":4,"fees":1}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run("reconcile", "-account", "1", "-file", input, "-db", catalog)
+
+	// Edit an exported register offline and include the review in the backup.
+	original := []byte(run("rights", "-db", catalog))
+	var register storage.RightsReport
+	if err := json.Unmarshal(original, &register); err != nil || register.AccountID != 1 ||
+		register.PendingCourses != 1 || register.ReviewedAssets != 0 || register.TotalAssets != 5 ||
+		len(register.Courses) != 1 || register.Courses[0].ID != 42 || len(register.Courses[0].Assets) != 5 {
+		t.Fatalf("unexpected initial rights inventory: %s", original)
+	}
+	for i := range register.Courses[0].Assets {
+		a := &register.Courses[0].Assets[i]
+		if a.Asset == "audio" {
+			a.Source, a.Evidence = "Example recording", "Private restriction record"
+			a.Territories, a.Decision = []string{"SG"}, "restricted"
+			a.Reviewer, a.ReviewDate = "Owner", "2026-01-03"
+		}
+	}
+	edits, err := json.Marshal(register)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(input, edits, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if out := run("review-rights", "-db", catalog, "-file", input); out != "" {
+		t.Fatal("private review import should be silent")
+	}
 	backup := filepath.Join(dir, "backup.sqlite")
 	restored := filepath.Join(dir, "restored.sqlite")
 	run("backup", "-db", catalog, "-file", backup)
 	run("restore", "-file", backup, "-db", restored)
 	if !json.Valid([]byte(run("validate", "-db", restored))) {
 		t.Fatal("invalid validation report")
+	}
+	if err := os.WriteFile(input, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd = exec.Command(binary, "review-rights", "-db", restored, "-file", input)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "revision") {
+		t.Fatalf("expected stale review rejection, got %v\n%s", err, out)
+	}
+	var reviewed storage.RightsReport
+	after := run("rights", "-db", restored)
+	if err := json.Unmarshal([]byte(after), &reviewed); err != nil || reviewed.ReviewedAssets != 1 ||
+		reviewed.RestrictedCourses != 1 || reviewed.PendingCourses != 0 ||
+		!strings.Contains(after, "Private restriction record") {
+		t.Fatalf("unexpected restored rights inventory: %s", after)
+	}
+	var ledger struct {
+		Reconciled bool
+		Total      struct {
+			Closing int
+			Cash    []struct{ Net int }
+		}
+	}
+	raw := run("revenue", "-db", restored)
+	if err := json.Unmarshal([]byte(raw), &ledger); err != nil || !ledger.Reconciled || ledger.Total.Closing != 100 || len(ledger.Total.Cash) != 1 || ledger.Total.Cash[0].Net != 3 {
+		t.Fatalf("incorrect restored ledger: %s", raw)
 	}
 	var days []struct {
 		Delta   *int `json:"view_delta"`

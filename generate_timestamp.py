@@ -4,6 +4,8 @@ import os
 import requests
 from dotenv import load_dotenv
 
+from upload_policy import upload_status
+
 logger = logging.getLogger(__name__)
 
 load_dotenv()
@@ -12,6 +14,7 @@ header = {"Authorization": key, "Content-Type": "application/json"}
 
 
 def generate_timestamp(lesson_id):
+    upload_status()
     logger.debug(f"Generating timestamp for lesson {lesson_id}")
     r = requests.post(
         "https://www.lingq.com/api/v3/en/lessons/" + str(lesson_id) + "/genaudio/",
@@ -38,6 +41,7 @@ def get_lessons(collectonID):
 
 
 def generate_timestamp_for_course(collectonID):
+    upload_status()
     lessons = get_lessons(collectonID)
     total = len(lessons["results"])
     logger.info(f"Generating timestamps for {total} lessons in collection {collectonID}")
