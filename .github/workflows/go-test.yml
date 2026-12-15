@@ -27,10 +27,10 @@ jobs:
         cache: true
 
     # Older Go linkers omit LC_UUID, which current macOS runners require.
-    # GOFLAGS also applies to the CLI built by the end-to-end test.
+    # Skip DWARF rewriting to preserve the system linker signature on Go 1.21.
     - name: Use the system linker on macOS
       if: runner.os == 'macOS'
-      run: echo "GOFLAGS=-ldflags=-linkmode=external" >> "$GITHUB_ENV"
+      run: echo "GOFLAGS='-ldflags=-linkmode=external -w'" >> "$GITHUB_ENV"
 
     - name: Download dependencies
       run: go mod download
@@ -53,7 +53,6 @@ jobs:
         sqlite3 :memory: "SELECT sqlite_version(), json_valid('{}');"
 
     - name: Run analytics CLI end-to-end test
-      if: matrix.go-version == '1.23'
       run: go test -tags=e2e -count=1 -v ./cmd/analytics
 
     - name: Run tests
