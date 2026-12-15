@@ -32,6 +32,24 @@ jobs:
     - name: Verify dependencies
       run: go mod verify
 
+    - name: Ensure SQLite CLI is available
+      run: |
+        if ! command -v sqlite3 >/dev/null; then
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            sudo apt-get update
+            sudo apt-get install -y sqlite3
+          else
+            brew install sqlite
+            export PATH="$(brew --prefix sqlite)/bin:$PATH"
+            echo "$(brew --prefix sqlite)/bin" >> "$GITHUB_PATH"
+          fi
+        fi
+        sqlite3 :memory: "SELECT sqlite_version(), json_valid('{}');"
+
+    - name: Run analytics CLI end-to-end test
+      if: matrix.go-version == '1.23'
+      run: go test -tags=e2e -count=1 -v ./cmd/analytics
+
     - name: Run tests
       run: go test -v -race -coverprofile=coverage.out -covermode=atomic ./...
 

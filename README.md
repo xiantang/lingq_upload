@@ -16,6 +16,8 @@ and the `sqlite3` CLI (3.38+ with JSON support) on PATH.
 go run ./cmd/analytics
 sqlite3 .lingq/analytics.sqlite 'PRAGMA user_version; PRAGMA integrity_check;'
 go test ./internal/storage
+# Build and exercise the CLI with temporary databases, as in CI
+go test -tags=e2e -count=1 -v ./cmd/analytics
 ```
 
 Use `-db /path/to/analytics.sqlite` to choose another local file. The default
