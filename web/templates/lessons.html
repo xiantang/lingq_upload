@@ -1,0 +1,33 @@
+{{define "lessons"}}
+<section class="card">
+<form method="get" action="/lessons" hx-push-url="true" role="search">
+<label class="search w-full">
+<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+<input aria-label="搜索课时" placeholder="课时名称、课程名称或 LingQ ID" type="search" name="q" value="{{.Filters.Query}}">
+</label>
+<select aria-label="课时可见状态" name="visibility">
+<option value="">全部状态</option>
+<option value="shared" {{if eq .Filters.Visibility "shared"}}selected{{end}}>已分享</option>
+<option value="private" {{if eq .Filters.Visibility "private"}}selected{{end}}>私密</option>
+<option value="other" {{if eq .Filters.Visibility "other"}}selected{{end}}>其他（含未知）</option>
+</select>
+<input type="hidden" name="page_size" value="{{.PageSize}}">
+<button type="submit">筛选</button>
+{{if .Filters.Filtered}}<a class="link" href="/lessons">清除</a>{{end}}
+</form>
+{{if .LessonRows}}
+<table aria-label="课时列表" class="library-table">
+<thead><tr><th>课时与所属课程</th><th>课时状态</th><th class="compact">音频时长</th><th class="optional">课时日期</th><th>浏览量</th></tr></thead>
+<tbody>{{range .LessonRows}}
+<tr><td>
+<a class="title" href="/courses/{{.CourseID}}#lesson-{{.ID}}">{{if .Position}}<span class="position">{{.Position}}</span>{{end}}{{or .Title "未命名课时"}}</a>
+<small><a class="link" href="/courses/{{.CourseID}}">{{or .CourseTitle "未命名课程"}}</a></small>
+<small class="item-links">ID {{.ID}} {{template "lingq-reader" .ID}}</small>
+</td><td>{{template "badge" .Visibility}}</td><td class="compact">{{duration .Duration}}</td>
+<td class="optional">{{or .RemoteDate "—"}}</td><td>{{num .Views}}</td></tr>
+{{end}}</tbody></table>
+{{else}}<div class="info text-center">{{if .Overview.ObservedAt}}没有符合条件的课时{{else}}还没有完整快照。请先运行 <code>analytics sync</code>。{{end}}</div>{{end}}
+{{template "pagination" .}}
+</section>
+<p class="note mt-4">课时与课程的可见状态可能不同。这里按课时状态筛选，浏览量为最近完整同步时的累计值。</p>
+{{end}}

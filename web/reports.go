@@ -14,8 +14,7 @@ import (
 
 type analysis struct {
 	Days          int
-	Revenue       storage.RevenueReport
-	Latest        storage.RevenuePeriod
+	Revenue       revenueView
 	Peak          int64
 	Trends        storage.TrendReport
 	Performance   storage.PerformanceReport
@@ -29,16 +28,7 @@ type analysis struct {
 func (p *page) loadReport(ctx context.Context, db *storage.Store, u *url.URL) int {
 	var err error
 	if p.Section == "/revenue" {
-		p.Heading = "积分与收益"
-		p.Revenue, err = db.Revenue(ctx, 0)
-		if err != nil {
-			return http.StatusInternalServerError
-		}
-		for _, m := range p.Revenue.Months {
-			p.Peak = max(p.Peak, m.Rewards)
-			p.Latest = m
-		}
-		return http.StatusOK
+		return p.loadRevenue(ctx, db, u.RawQuery)
 	}
 	p.Days, err = dashboard.ReportDays(u.RawQuery)
 	if err != nil {

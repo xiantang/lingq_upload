@@ -20,8 +20,20 @@ time. A course page lists its attempts, latest outcome and last successful
 upload separately. Historical courses can have an unknown upload date even
 when the sync date is known.
 
-The report shows the current
-distribution of shared content. Open `/chapters` to compare [chapter traffic](../docs/chapters.md)
+Open [the operations overview](http://127.0.0.1:8765/reports) to check daily
+growth, comparable lesson counts, monthly rewards, pending rights reviews
+and upload failures. A snapshot older than 36 hours is flagged. Missing
+comparisons stay blank when a shared lesson appears, disappears or loses
+its comparable view count. Course and lesson totals count each ID once.
+Failed and uncertain uploads count recorded attempts, including retries.
+
+Click the visibility totals to open the matching course or lesson list.
+Search `/lessons` by course or lesson title or ID. The lesson list groups
+unknown visibility with other non-private, non-shared states. Open
+`/reviews?status=pending` to narrow the review list or
+`/revenue` to [filter points by month](../docs/revenue.md).
+
+Open `/chapters` to compare [chapter traffic](../docs/chapters.md)
 or `/reviews` to check [rights review coverage](../docs/rights.md). Evidence,
 rights source references, territories and reviewer details stay in the local
 CLI register. The library shows catalog and upload source labels.

@@ -15,6 +15,7 @@ import (
 
 // RevenueReport summarizes the imported account ledger in chronological order.
 type RevenueReport struct {
+	LedgerMonth     string          `json:"-"` // Singapore month of the most recent ledger observation.
 	Months          []RevenuePeriod `json:"months"`
 	Years           []RevenuePeriod `json:"years"`
 	Total           RevenuePeriod   `json:"total"`
@@ -99,9 +100,29 @@ func (db *Store) Revenue(ctx context.Context, accountID int64) (RevenueReport, e
 }
 
 func (db *Store) revenue(ctx context.Context, accountID int64, override []byte) (RevenueReport, error) {
+	return db.readRevenue(ctx, accountID, override, nil)
+}
+
+// DashboardRevenue reads the ledger and monthly view samples for the same
+// catalog account in a single SQLite snapshot.
+func (db *Store) DashboardRevenue(ctx context.Context) (RevenueReport, []RevenueWindow, error) {
+	var samples []windowDay
+	report, err := db.readRevenue(ctx, 0, nil, &samples)
+	if err != nil {
+		return RevenueReport{}, nil, err
+	}
+	windows, err := revenueWindows(samples)
+	return report, windows, err
+}
+
+func (db *Store) readRevenue(ctx context.Context, accountID int64, override []byte, samples *[]windowDay) (RevenueReport, error) {
 	var report RevenueReport
 	if accountID < 0 {
 		return report, errors.New("invalid account ID")
+	}
+	sampleQuery := "NULL"
+	if samples != nil {
+		sampleQuery = "(" + revenueWindowQuery + ")"
 	}
 	sql := fmt.Sprintf(`WITH selected AS (
     SELECT CASE WHEN %d > 0 THEN %d ELSE (
@@ -111,6 +132,12 @@ func (db *Store) revenue(ctx context.Context, accountID int64, override []byte) 
     ) END AS account_id
 )
 SELECT json_object(
+    'samples', %s,
+    'ledgerMonth', (SELECT substr(max(s.observation_day),1,7)
+        FROM sync_runs s JOIN selected USING (account_id)
+        WHERE s.status='complete' AND (s.expected_balance_hundredths IS NOT NULL OR EXISTS (
+            SELECT 1 FROM point_transactions t WHERE t.account_id=s.account_id AND t.run_id=s.run_id
+        ))),
     'settings', coalesce((SELECT settings FROM selected JOIN revenue_settings USING (account_id)), '{}'),
     'balance', (SELECT expected_balance_hundredths FROM selected JOIN sync_runs USING (account_id)
                 WHERE status = 'complete' AND expected_balance_hundredths IS NOT NULL
@@ -120,18 +147,24 @@ SELECT json_object(
 )
 FROM selected JOIN point_transactions USING (account_id)
               JOIN sync_runs USING (account_id,run_id)
-WHERE status='complete';`, accountID, accountID)
+WHERE status='complete';`, accountID, accountID, sampleQuery)
 	raw, err := db.run(ctx, sql)
 	if err != nil {
 		return report, fmt.Errorf("read point ledger: %w", err)
 	}
 	var ledger struct {
-		Settings string
-		Balance  *int64
-		Rows     []Transaction
+		LedgerMonth string
+		Settings    string
+		Balance     *int64
+		Rows        []Transaction
+		Samples     []windowDay
 	}
 	if err = json.Unmarshal([]byte(raw), &ledger); err != nil {
 		return report, errors.New("invalid point ledger")
+	}
+	report.LedgerMonth = ledger.LedgerMonth
+	if samples != nil {
+		*samples = ledger.Samples
 	}
 	if override == nil {
 		override = []byte(ledger.Settings)
@@ -341,5 +374,65 @@ func (p *RevenuePeriod) finish(opening, rate int64) {
 		p.EstimatedUSDCents++
 	} else if remainder <= -threshold {
 		p.EstimatedUSDCents--
+	}
+}
+
+// MonthRange selects inclusive YYYY-MM bounds. Blank bounds are open. The
+// reconciliation flag describes the whole ledger, even for a filtered slice.
+func (r RevenueReport) MonthRange(from, to string) RevenueReport {
+	if from == "" && to == "" {
+		return r
+	}
+	inRange := func(month string) bool {
+		return (from == "" || month >= from) && (to == "" || month <= to)
+	}
+	years := make(map[string]*RevenuePeriod)
+	out := r
+	out.Months, out.MissingMonths = []RevenuePeriod{}, []string{}
+	out.Total = RevenuePeriod{Period: "total"}
+	for _, missing := range r.MissingMonths {
+		if inRange(missing) {
+			out.MissingMonths = append(out.MissingMonths, missing)
+		}
+	}
+	for _, m := range r.Months {
+		if !inRange(m.Period) {
+			continue
+		}
+		out.Months = append(out.Months, m)
+		year := m.Period[:4]
+		if years[year] == nil {
+			years[year] = &RevenuePeriod{Period: year}
+		}
+		years[year].include(m)
+		out.Total.include(m)
+	}
+	var opening int64
+	if len(out.Months) > 0 {
+		opening = out.Months[0].Opening
+	}
+	out.Years = finalizePeriods(years, revenueConfig{Opening: opening, PointsPerUSD: r.PointsPerUSD})
+	out.Total.finish(opening, r.PointsPerUSD)
+	return out
+}
+
+// include adds the month's deltas. finish applies the opening balance and
+// rounds the estimate only once for each subtotal.
+func (p *RevenuePeriod) include(m RevenuePeriod) {
+	p.Closing += m.Closing - m.Opening
+	p.Rewards += m.Rewards
+	p.Charges += m.Charges
+	p.Refunds += m.Refunds
+	p.Renewals += m.Renewals
+	p.Redemptions += m.Redemptions
+	p.Adjustments += m.Adjustments
+	p.Transactions += m.Transactions
+	p.Unclassified += m.Unclassified
+	for _, entry := range m.Cash {
+		totals := p.cash(entry.Currency)
+		totals.Gross += entry.Gross
+		totals.Fees += entry.Fees
+		totals.Net += entry.Net
+		totals.Expenses += entry.Expenses
 	}
 }

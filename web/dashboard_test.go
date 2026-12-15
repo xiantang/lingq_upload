@@ -38,6 +38,9 @@ func TestDashboard(t *testing.T) {
 		}
 	}
 	check("/", 200, "还没有完整快照")
+	check("/reports", 200, "还没有完整快照", "上传与审核")
+	check("/reports?invalid=1", 400, "筛选条件无效")
+	check("/reviews?status=other", 400, "筛选条件无效")
 	check("/revenue", 200, "还没有积分流水")
 	check("/trending?days=6", 400, "筛选条件无效")
 	check("/performance?days=abc", 400, "筛选条件无效")
@@ -94,7 +97,9 @@ func TestDashboard(t *testing.T) {
 	check("/uploads?from=2025-01-10&to=2025-01-02", 400, "筛选条件无效")
 	check("/courses?source=Missing", 200, `value="Missing" selected`, "没有符合条件的课程")
 	check("/uploads?outcome=failed", 200, "没有符合条件的上传记录")
-	check("/reports", 200, "2,468")
+	check("/reports", 200, "2,468", "完整快照已超过 36 小时", "待核实版权", "缺少前一天的完整快照",
+		`href="/lessons?visibility=shared"`, `href="/courses?visibility=private"`, `href="/reviews?status=pending"`)
+	check("/reviews?status=pending", 200, "清单仅显示待核实课程", localCourse)
 	check("/revenue", 200, "1,234.50")
 	check("/revenue", 200, "余额已核对")
 	check("/trending", 200, "Alice &lt;script&gt;", localCourse, course)
@@ -114,6 +119,7 @@ func TestDashboard(t *testing.T) {
 		t.Fatalf("insert upload fixtures: %v %s", err, out)
 	}
 	check("/courses?q=1", 200, "上传需核对 · 上次成功 2024-01-01 19:03")
+	check("/reports", 200, `href="/uploads?outcome=failed">1 次`, `href="/uploads?outcome=uncertain">1 次`)
 	check("/uploads", 200, "尚无 LingQ 课程 ID", "Demo &lt;script&gt;", "服务拒绝请求", "连接中断", sharedLesson)
 	check("/courses/1", 200, "上传记录 · 2 次", "2024-01-01 19:03", "最近需核对", "attempt-2")
 	check("/uploads?outcome=failed&from=2024-02-02&to=2024-02-02", 200, "Unlinked", "共 1 次上传")

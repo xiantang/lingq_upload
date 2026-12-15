@@ -190,3 +190,22 @@
  .course-facts{padding:14px;gap:12px}
  .course-facts dd{font-size:13px}
 }
+
+/* Operations report */
+.ops-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.ops-grid .info p {margin-bottom:0}
+.ops-metrics dd span{font-size:17px;font-weight:500;color:#64748b}
+.ops-metrics a,.ops-links a,.ops-table a{color:#1d4ed8}
+.ops-metrics a:hover,.ops-grid a:hover,.ops-table a:hover{text-decoration:underline}
+.ops-links{display:flex;flex-wrap:wrap;gap:14px;margin-top:14px}
+.ops-links a{border:0;padding:0}
+.ops-table th[scope=row]{background:white;color:#0f172a}
+.ops-table a{font-weight:600;display:block}
+@media(max-width:850px){
+  .ops-grid{grid-template-columns:minmax(0,1fr);gap:14px}
+  .ops-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:480px){
+  .ops-grid .info{padding:18px}
+  .ops-table{min-width:380px}
+}

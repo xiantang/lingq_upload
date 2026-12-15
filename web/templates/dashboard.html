@@ -16,7 +16,7 @@
 <div class="wrap flex items-center gap-x-10 flex-wrap">
 <a class="brand flex gap-3 items-center" href="/"><img src="/assets/book.svg" width="34" height="34" alt="">LingQ 课程中心</a>
 <nav aria-label="主导航">
-<a href="/courses" {{if or (eq .Section "/") (eq .Section "/courses") .Course.ID}}aria-current="page"{{end}}>课程库</a>
+<a href="/courses" {{if or (eq .Section "/") (eq .Section "/courses") (eq .Section "/lessons") .Course.ID}}aria-current="page"{{end}}>课程库</a>
 <a href="/trending" {{if eq .Section "/trending"}}aria-current="page"{{end}}>热度排行</a>
 <a href="/performance" {{if eq .Section "/performance"}}aria-current="page"{{end}}>内容表现</a>
 <a href="/chapters" {{if eq .Section "/chapters"}}aria-current="page"{{end}}>章节对比</a>
@@ -43,21 +43,15 @@
 <span class="note">最近完整同步 · {{if .Overview.ObservedAt}}{{local .Overview.ObservedAt}} SGT{{else}}暂无记录{{end}}</span></div>
 {{if or (eq .Overview.LastStatus "failed") (eq .Overview.LastStatus "partial")}}<p role="status" class="error">最近一次同步未完成（{{local .Overview.LastSyncAt}} SGT），以下仅展示完整快照。</p>{{end}}
 {{if eq .Section "/reviews"}}
+{{if .PendingOnly}}<p class="notice">清单仅显示待核实课程。统计包含所有课程。 <a class="link" href="/reviews">查看全部</a></p>{{end}}
 {{template "reviews" .Rights}}
+{{else if eq .Section "/lessons"}}{{template "lessons" .}}
 {{else if eq .Section "/uploads"}}
 {{template "uploads" .}}
-{{else}}
-{{template "stats" .Overview}}
-{{if eq .Section "/reports"}}
-<section class="card info"><h2>分享状态分布</h2>
-<dl class="divide-y divide-slate-100">
-<div><dt>已分享课程</dt><dd>{{num .Overview.SharedCourses}} / {{num .Overview.Courses}}</dd></div>
-<div><dt>私密课程</dt><dd>{{num .Overview.PrivateCourses}} / {{num .Overview.Courses}}</dd></div>
-<div><dt>已分享课时</dt><dd>{{num .Overview.SharedLessons}} / {{num .Overview.Lessons}}</dd></div>
-</dl>
-<p>统计基于最近的完整快照。课程与课时的分享状态独立统计。累计浏览量包含不同可见状态的课时，无法推算单本书的收益。</p></section>
-{{else}}{{template "library" .}}{{end}}
-{{end}}{{end}}
+{{else if eq .Section "/reports"}}
+{{template "operations" .}}
+{{else}}{{template "stats" .Overview}}{{template "library" .}}{{end}}
+{{end}}
 </main></body></html>{{end}}
 
 {{define "stats"}}
