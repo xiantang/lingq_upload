@@ -16,6 +16,7 @@ from requests_toolbelt.multipart.encoder import MultipartEncoder
 
 from generate_timestamp import generate_timestamp_for_course
 from update_lesson import update_metadata
+from upload_policy import upload_status
 
 # Configure logging
 logging.basicConfig(
@@ -28,7 +29,6 @@ logger = logging.getLogger(__name__)
 load_dotenv()
 key = os.getenv("APIKey")
 postAddress = os.getenv("postAddress")
-status = os.getenv("status")
 
 parser = argparse.ArgumentParser(
     description="Upload audio books to LingQ from a structured directory.",
@@ -71,8 +71,6 @@ parser.add_argument(
     action="store_true",
     help="Enable verbose debug logging"
 )
-
-args = parser.parse_args()
 
 level_mapping = {
     "Beginner 1": 1,
@@ -302,6 +300,7 @@ def extract_cover_from_epub(book_obj, output_dir):
 
 
 def create_collections(title, description, tags, level, sourceURL):
+    status = upload_status()
     url = "https://www.lingq.com/api/v3/en/collections/"
     tags.append("book")
     body = {
@@ -315,6 +314,7 @@ def create_collections(title, description, tags, level, sourceURL):
         "tags": tags,
         "title": title,
         "sourceURL": sourceURL,
+        "status": status,
     }
     r = requests.post(
         url,
@@ -325,6 +325,7 @@ def create_collections(title, description, tags, level, sourceURL):
 
 
 def upload_cover(cover_path, collectonID):
+    upload_status()
     logger.info("Uploading cover image to collection")
     m = MultipartEncoder(
         [
@@ -350,6 +351,7 @@ def upload_lessons(collectionID, book, listofmp3s, cover):
         listofmp3s: List of MP3 file paths
         cover: List with cover path (or empty list)
     """
+    status = upload_status()
     MIN_CHAPTER_SIZE = 200  # Minimum chapter text length (filters out metadata pages)
     
     # First, try to find chapters with "split" in the name (from ebook-convert processing)
@@ -438,6 +440,12 @@ def upload_lessons(collectionID, book, listofmp3s, cover):
 
 
 if __name__ == "__main__":
+    args = parser.parse_args()
+    try:
+        upload_status()
+    except ValueError as error:
+        parser.error(str(error))
+
     # Set log level based on verbose flag
     if args.verbose:
         logger.setLevel(logging.DEBUG)

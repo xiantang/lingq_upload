@@ -8,6 +8,12 @@ The project includes three components:
 2. **Python uploader** - Uploads books (EPUB + MP3s) to LingQ
 3. **Go analytics** - [Sync the owned catalog and report daily views](docs/analytics.md) or [validate and back up the database](docs/backup.md)
 
+See the [dashboard](web/README.md), [read-only HTTP API](internal/dashboard/README.md) and [macOS service setup](docs/launchd.md).
+
+The dashboard includes [point reconciliation](docs/revenue.md), [course and lesson rankings](docs/trending.md),
+[content performance](docs/performance.md), [chapter comparisons](docs/chapters.md)
+and [rights review coverage](docs/rights.md). The catalog and ledger use separate read-only syncs.
+
 ## Local analytics storage
 
 Initialize or upgrade the local database from the repository root with Go 1.21+
@@ -61,8 +67,22 @@ APIKey="Token YOUR_API_KEY_HERE"
 # Language code (en for English, fr for French, etc.)
 postAddress="https://www.lingq.com/api/v2/en/lessons/"
 
-# Status: "shared" for public, "private" for copyrighted material
-status="shared"
+# Optional. Only private uploads are enabled.
+status="private"
+```
+
+All Python uploaders default to `private`. Remove any old `status="shared"`
+setting from your environment or change it to `status="private"`. Empty or
+unrecognized values stop the upload before any API writes. Shared uploads
+remain disabled until the uploader can verify rights clearance and human
+approval. Updating tags, shelves or levels leaves existing visibility unchanged.
+
+Install the uploader dependencies in a Python 3.12 virtual environment and
+run the offline upload tests with synthetic data.
+
+```bash
+python3 -m pip install -r requirements.txt
+python3 -m unittest discover -s tests -v
 ```
 
 ### 2. Download a Book (Go)
@@ -112,6 +132,27 @@ python3 upload_book.py my-book --title "Custom Title" --level "Advanced 1" -v
 ```bash
 python3 upload_book.py -d downloads/my-book -v
 ```
+
+### 4. Import podcasts and playlists
+
+For an existing English course, replace `123456` with your private LingQ
+collection ID. The uploaders check the authenticated course detail before
+each input file. An unavailable course, a mismatched ID or any visibility
+other than `private` stops the import.
+
+```bash
+# Create a private course for one podcast
+python3 upload_podcast_cmd.py -p episode.mp3 -t "My Podcast"
+
+# Add only the listed files to an existing private course
+python3 upload_podcast.py --collection-id 123456 episode1.mp3 episode2.mp3
+
+# Import matching pairs such as lesson.mp3 and lesson.en.srt
+python3 youtube_playlist_upload.py --collection-id 123456 ./playlist
+```
+
+Podcast splitting needs FFmpeg on PATH. Each ten-minute chunk is encoded in
+memory, so earlier exports cannot be picked up by a later run.
 
 ## Directory Structure
 

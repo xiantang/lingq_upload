@@ -1,58 +1,43 @@
 import json
 import os
-from glob import glob
-from os.path import basename
+from pathlib import Path
 
 import requests
 from requests_toolbelt.multipart.encoder import MultipartEncoder
 
 from upload_book import create_collections
-
-name = "A Tale of Two Cities"
-
-folder = name
-
-title = ""
-detail = ""
-level = ""
+from upload_policy import upload_status
 
 
-with open(folder + "/" + name + ".json", "r") as file:
-    content = file.read()
-    data = json.loads(content)
-    title = data["title"]
-    detail = data["detail"]
-    level = data["level"]
+def upload(name):
+    status = upload_status()
+    directory = Path(name)
+    with open(directory / f"{directory.name}.json", "r") as file:
+        data = json.load(file)
 
-collectionID = create_collections(
-    title, detail, [], level, "https://www.eligradedreaders.com"
-)
-
-
-listofmp3s = glob(folder + "**/*.mp3", recursive=True)
-
-for mp3 in listofmp3s:
-    mp3name = basename(mp3)
-    body = [
-        ("language", "en"),
-        ("collection", str(collectionID)),
-        ("isHidden", "true"),
-        ("title", mp3name),
-        ("save", "true"),
-        ("audio", (mp3name, open(mp3, "rb"), "audio/mpeg")),
-    ]
-    key = os.getenv("APIKey")
-
-    m = MultipartEncoder(body)
-    h = {
-        "Authorization": key,
-        "Content-Type": m.content_type,
-        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36",
-    }
-
-    r = requests.post(
-        "https://www.lingq.com/api/v3/en/lessons/import/", data=m, headers=h
+    collection_id = create_collections(
+        data["title"], data["detail"], [], data["level"], "https://www.eligradedreaders.com"
     )
-    print(r.json())
-    # lesson_id = r.json()["id"]
-    # print("uploading audiofile...")
+
+    for mp3 in sorted(directory.rglob("*.mp3")):
+        with open(mp3, "rb") as audio:
+            body = MultipartEncoder([
+                ("language", "en"),
+                ("collection", str(collection_id)),
+                ("status", status),
+                ("isHidden", "true"),
+                ("title", mp3.name),
+                ("save", "true"),
+                ("audio", (mp3.name, audio, "audio/mpeg")),
+            ])
+            response = requests.post(
+                "https://www.lingq.com/api/v3/en/lessons/import/",
+                data=body,
+                headers={"Authorization": os.getenv("APIKey"), "Content-Type": body.content_type},
+            )
+            response.raise_for_status()
+            print("Uploaded", mp3.name)
+
+
+if __name__ == "__main__":
+    upload("A Tale of Two Cities")

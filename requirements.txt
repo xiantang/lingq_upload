@@ -1,0 +1,7 @@
+audioop-lts; python_version >= "3.13"
+beautifulsoup4
+ebooklib
+pydub
+python-dotenv
+requests
+requests-toolbelt

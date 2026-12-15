@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -165,12 +166,21 @@ func TestEmptyCatalog(t *testing.T) {
 
 func TestCatalogScopeUpgrade(t *testing.T) {
 	ctx := context.Background()
-	db := openTestStore(t)
-	b := sample()
-	if err := db.Import(ctx, b); err != nil {
-		t.Fatal(err)
+	db := &Store{path: filepath.Join(t.TempDir(), "v3.sqlite")}
+	for _, name := range []string{"001_catalog.sql", "002_transactions.sql", "003_transaction_guard.sql"} {
+		data, err := scripts.ReadFile("migrations/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkSQL(t, db, string(data), "")
 	}
-	checkSQL(t, db, "DROP TABLE run_languages; DROP TRIGGER check_course_language; PRAGMA user_version=3;", "")
+	checkSQL(t, db, `PRAGMA user_version=3;
+ INSERT INTO sync_runs VALUES(1,'old','2026-01-01T00:00:00Z','2026-01-01','complete','hash');
+ INSERT INTO courses VALUES(1,10,'en','2026-01-01');
+ INSERT INTO lessons VALUES(1,20,'2026-01-01');
+ INSERT INTO course_observations VALUES(1,'old',10,'Book','shared',NULL,NULL);
+ INSERT INTO lesson_observations VALUES(1,'old',10,20,'Lesson','shared',2,NULL);`, "")
+	b := sample()
 	if _, err := Open(ctx, db.path); err != nil {
 		t.Fatal(err)
 	}

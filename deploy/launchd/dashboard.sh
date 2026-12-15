@@ -1,0 +1,54 @@
+#!/bin/zsh -f
+# Manage the current user's local, read-only dashboard.
+set -eu
+umask 077
+label=com.lingq-upload.dashboard
+domain=gui/$UID
+plist=$HOME/Library/LaunchAgents/$label.plist
+case ${1:-} in
+  status)
+    launchctl print "$domain/$label" | grep -E 'state =|pid =|last exit code ='
+    curl -fsS --noproxy '*' http://127.0.0.1:8765/api/overview
+    print
+    ;;
+  disable)
+    if launchctl print "$domain/$label" >/dev/null 2>&1; then
+      launchctl bootout "$domain/$label"
+    fi
+    rm -f "$plist"
+    ;;
+  install)
+    dir=${2:?expected absolute service directory}
+    [[ $dir == /* && -d $dir && -O $dir && ! -L $dir && -x $dir/dashboard && -f $dir/analytics.sqlite ]] ||
+        { print -u2 'Expected an owned directory with dashboard and analytics.sqlite'; exit 1; }
+    mkdir -p "${plist:h}"
+    temp=$(mktemp "${plist:h}/.$label.XXXXXX")
+    trap 'rm -f "$temp"' EXIT
+    plutil -create xml1 "$temp"
+    plutil -insert Label -string "$label" "$temp"
+    plutil -insert ProgramArguments -array "$temp"
+    plutil -insert ProgramArguments.0 -string "$dir/dashboard" "$temp"
+    plutil -insert ProgramArguments.1 -string '-db' "$temp"
+    plutil -insert ProgramArguments.2 -string "$dir/analytics.sqlite" "$temp"
+    if [[ -n ${TAILSCALE_IP:-} || -n ${TAILSCALE_PEER:-} ]]; then
+      [[ -n ${TAILSCALE_IP:-} && -n ${TAILSCALE_PEER:-} ]] || exit 2
+      plutil -insert ProgramArguments.3 -string '-tailscale-ip' "$temp"
+      plutil -insert ProgramArguments.4 -string "$TAILSCALE_IP" "$temp"
+      plutil -insert ProgramArguments.5 -string '-peer' "$temp"
+      plutil -insert ProgramArguments.6 -string "$TAILSCALE_PEER" "$temp"
+    fi
+    plutil -insert KeepAlive -bool true "$temp"
+    plutil -insert ThrottleInterval -integer 30 "$temp"
+    plutil -insert StandardErrorPath -string "$dir/dashboard.log" "$temp"
+    plutil -lint "$temp"
+    if launchctl print "$domain/$label" >/dev/null 2>&1; then
+      launchctl bootout "$domain/$label"
+    fi
+    mv "$temp" "$plist"
+    launchctl bootstrap "$domain" "$plist"
+    ;;
+  *)
+    print -u2 "Usage: $0 install DIR | status | disable"
+    exit 2
+    ;;
+esac

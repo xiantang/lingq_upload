@@ -7,13 +7,27 @@ on:
     branches: [ main, master, develop ]
 
 jobs:
+  upload-policy:
+    name: Private uploads
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - run: python -m pip install -r requirements.txt
+    - name: Test upload requests with synthetic data
+      run: python -m unittest discover -s tests -v
+
   test:
     name: Test
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # Hosted Apple Silicon capacity repeatedly expired queued jobs.
+        # Run the full suite on Intel macOS and also build for Apple Silicon.
+        os: [ubuntu-latest, macos-26-intel]
         go-version: ['1.21', '1.22', '1.23']
     
     steps:
@@ -38,6 +52,10 @@ jobs:
     - name: Verify dependencies
       run: go mod verify
 
+    - name: Build commands for Apple Silicon
+      if: runner.os == 'macOS'
+      run: GOFLAGS='' GOARCH=arm64 CGO_ENABLED=0 go build ./cmd/...
+
     - name: Ensure SQLite CLI is available
       run: |
         if ! command -v sqlite3 >/dev/null; then
@@ -54,6 +72,15 @@ jobs:
 
     - name: Run analytics CLI end-to-end test
       run: go test -tags=e2e -count=1 -v ./cmd/analytics
+
+    - name: Test snapshot scheduling offline
+      if: runner.os == 'macOS' && matrix.go-version == '1.23'
+      run: deploy/launchd/test.sh
+
+    - name: Test dashboard navigation with Chrome
+      if: matrix.os == 'ubuntu-latest' && matrix.go-version == '1.23'
+      working-directory: web
+      run: npm ci && npm run build && CHROME_CHANNEL=chrome npm test
 
     - name: Run tests
       run: go test -v -race -coverprofile=coverage.out -covermode=atomic ./...

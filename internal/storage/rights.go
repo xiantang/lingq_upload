@@ -1,0 +1,305 @@
+package storage
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"time"
+)
+
+// RightsReport inventories the latest complete English catalog for private review.
+type RightsReport struct {
+	runID             string
+	AccountID         int64          `json:"account_id"`
+	AsOf              string         `json:"as_of"`
+	TotalAssets       int            `json:"total_assets"`
+	ReviewedAssets    int            `json:"reviewed_assets"`
+	ClearedCourses    int            `json:"cleared_courses"`
+	PendingCourses    int            `json:"pending_courses"`
+	RestrictedCourses int            `json:"restricted_courses"`
+	Courses           []RightsCourse `json:"courses"`
+}
+
+// RightsCourse combines catalog metadata and the decisions for all five assets.
+type RightsCourse struct {
+	ID             int64         `json:"id"`
+	Scope          string        `json:"scope"`
+	Title          string        `json:"title"`
+	Visibility     string        `json:"visibility"`
+	SharedLessons  int           `json:"shared_lessons"`
+	ReviewedAssets int           `json:"reviewed_assets"`
+	Decision       string        `json:"decision"`
+	Remediation    string        `json:"remediation"`
+	Assets         []RightsAsset `json:"assets"`
+}
+
+// RightsAsset contains private evidence for one version of one course asset.
+type RightsAsset struct {
+	Asset       string   `json:"asset"`
+	Source      string   `json:"source"`
+	Evidence    string   `json:"evidence"`
+	Territories []string `json:"territories"`
+	Decision    string   `json:"decision"`
+	Reviewer    string   `json:"reviewer"`
+	ReviewDate  string   `json:"review_date"`
+	Revision    string   `json:"revision,omitempty"`
+}
+
+var rightsAssets = []string{"text", "edition", "translation", "audio", "cover"}
+
+const rightsCatalog = `,
+shared AS (
+    SELECT course_id, count(*) AS shared_lessons FROM current_lessons
+    WHERE visibility='shared' GROUP BY course_id
+), eligible AS (
+    SELECT account_id, run_id, course_id, title, visibility, remote_date, coalesce(shared_lessons,0) AS shared_lessons
+    FROM current_courses LEFT JOIN shared USING(course_id)
+    WHERE visibility='shared' OR shared_lessons>0
+)`
+
+// Rights reports review coverage. Neither a source name nor visibility confers clearance.
+func (db *Store) Rights(ctx context.Context) (RightsReport, error) {
+	var snapshot struct {
+		RightsReport
+		Run string `json:"run_id"`
+	}
+	// The ordered JSON inventory is a string here, then replaced by its hash.
+	// Include private lessons too, but exclude changing popularity counters.
+	raw, err := db.run(ctx, dashboardCatalog+rightsCatalog+`
+SELECT json_object(
+    'run_id', (SELECT run_id FROM latest),
+    'account_id', (SELECT account_id FROM latest),
+    'as_of', (SELECT observation_day FROM latest),
+    'courses', json_group_array(json_object(
+        'id', course_id, 'title', title, 'visibility', visibility, 'shared_lessons', shared_lessons,
+        'scope', json_array(account_id,course_id,title,visibility,remote_date,(
+            SELECT json_group_array(json_array(lesson_id,title,visibility,remote_date,duration_seconds,chapter_position))
+            FROM (SELECT * FROM lesson_observations l
+                  WHERE l.account_id=c.account_id AND l.run_id=c.run_id AND l.course_id=c.course_id
+                  ORDER BY lesson_id)
+        )) || '',
+        'assets', (SELECT json_group_array(json(review)) FROM rights_reviews r
+                   WHERE r.account_id=c.account_id AND r.course_id=c.course_id)
+    ))
+) FROM (SELECT * FROM eligible ORDER BY title,course_id) c;`)
+	if err != nil {
+		return RightsReport{}, fmt.Errorf("read rights inventory: %w", err)
+	}
+	if json.Unmarshal([]byte(raw), &snapshot) != nil {
+		return RightsReport{}, errors.New("invalid rights inventory")
+	}
+	report := snapshot.RightsReport
+	report.runID = snapshot.Run
+	for i := range report.Courses {
+		c := &report.Courses[i]
+		c.Scope = fmt.Sprintf("%x", sha256.Sum256([]byte(c.Scope)))
+		if err := c.summarize(); err != nil {
+			return RightsReport{}, fmt.Errorf("course %d: %w", c.ID, err)
+		}
+		report.TotalAssets += len(c.Assets)
+		report.ReviewedAssets += c.ReviewedAssets
+		switch c.Decision {
+		case "restricted":
+			report.RestrictedCourses++
+		case "cleared":
+			report.ClearedCourses++
+		default:
+			report.PendingCourses++
+		}
+	}
+	return report, nil
+}
+
+// A reviewed revision covers the content observed at review time. An initial
+// source note carries no permission and can be recorded without an export.
+func (a RightsAsset) revision(scope string) (string, error) {
+	a.Revision = ""
+	if a.Decision == "unverified" {
+		scope = ""
+	}
+	encoded, err := json.Marshal(a)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(append([]byte(scope), encoded...))), nil
+}
+
+func (a *RightsAsset) validate() error {
+	if !slices.Contains(rightsAssets, a.Asset) {
+		return errors.New("unknown rights asset")
+	}
+	if a.Decision == "" {
+		a.Decision = "unverified"
+	}
+	if a.Territories == nil {
+		a.Territories = []string{}
+	}
+	for i, territory := range a.Territories {
+		name := strings.TrimSpace(territory)
+		if name == "" || slices.Contains(a.Territories[:i], name) {
+			return errors.New("territories must be distinct and nonempty")
+		}
+		a.Territories[i] = name
+	}
+	slices.Sort(a.Territories)
+	if a.ReviewDate != "" {
+		if _, err := time.Parse(time.DateOnly, a.ReviewDate); err != nil {
+			return errors.New("expected review_date in YYYY-MM-DD format")
+		}
+	}
+	switch a.Decision {
+	case "unverified":
+		return nil
+	case "not_applicable":
+		if a.Asset == "text" {
+			return errors.New("text requires review")
+		}
+	case "cleared", "restricted":
+	default:
+		return errors.New("unknown rights decision")
+	}
+	if strings.TrimSpace(a.Source) == "" || strings.TrimSpace(a.Evidence) == "" ||
+		strings.TrimSpace(a.Reviewer) == "" || a.ReviewDate == "" || len(a.Territories) == 0 {
+		return errors.New("review requires source, evidence, territories, reviewer and review_date")
+	}
+	return nil
+}
+
+func (c *RightsCourse) summarize() error {
+	saved := make(map[string]RightsAsset)
+	stale := false
+	for _, a := range c.Assets {
+		if err := a.validate(); err != nil {
+			return err
+		}
+		if a.Decision != "unverified" {
+			expected, err := a.revision(c.Scope)
+			if err != nil {
+				return err
+			}
+			if a.Revision != expected {
+				a.Decision = "unverified"
+				stale = true
+			}
+		}
+		saved[a.Asset] = a
+	}
+	c.Assets = nil
+	var territories []string
+	var restricted, mismatch bool
+	for _, name := range rightsAssets {
+		a, found := saved[name]
+		if !found {
+			a = RightsAsset{Asset: name, Decision: "unverified", Territories: []string{}}
+		}
+		c.Assets = append(c.Assets, a)
+		if a.Decision == "unverified" {
+			continue
+		}
+		c.ReviewedAssets++
+		restricted = restricted || a.Decision == "restricted"
+		if territories == nil {
+			territories = a.Territories
+		}
+		mismatch = mismatch || !slices.Equal(territories, a.Territories)
+	}
+	switch {
+	case restricted:
+		c.Decision, c.Remediation = "restricted", "Pause sharing and replace or license restricted assets."
+	case stale:
+		c.Decision, c.Remediation = "unverified", "Pause sharing and review permissions against the current catalog."
+	case c.ReviewedAssets < len(c.Assets):
+		c.Decision, c.Remediation = "unverified", "Pause sharing and verify missing permissions."
+	case mismatch:
+		c.Decision, c.Remediation = "unverified", "Pause sharing and reconcile the distribution territories."
+	default:
+		c.Decision, c.Remediation = "cleared", "Retain evidence and review again if assets or territories change."
+	}
+	return nil
+}
+
+// ImportRights applies an owner-reviewed JSON file atomically. Missing courses
+// and assets are preserved. Catalog metadata and summary counts are ignored.
+func (db *Store) ImportRights(ctx context.Context, data []byte) error {
+	var doc RightsReport
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&doc) != nil || decoder.Decode(new(any)) != io.EOF ||
+		doc.AccountID <= 0 || len(doc.Courses) == 0 {
+		return errors.New("expected a rights document with account_id and courses")
+	}
+	current, err := db.Rights(ctx)
+	if err != nil {
+		return err
+	}
+	scopes := make(map[int64]string, len(current.Courses))
+	for _, c := range current.Courses {
+		scopes[c.ID] = c.Scope
+	}
+	type edit struct {
+		CourseID int64       `json:"course_id"`
+		Previous string      `json:"previous"`
+		Review   RightsAsset `json:"review"`
+	}
+	var edits []edit
+	seen := make(map[int64]bool)
+	for _, c := range doc.Courses {
+		if c.ID <= 0 || seen[c.ID] || len(c.Assets) == 0 {
+			return errors.New("each course needs a unique positive ID and assets")
+		}
+		seen[c.ID] = true
+		if c.Scope != "" && c.Scope != scopes[c.ID] {
+			return fmt.Errorf("course %d: stale scope, export the current inventory", c.ID)
+		}
+		assets := make(map[string]bool)
+		for _, a := range c.Assets {
+			if err := a.validate(); err != nil {
+				return fmt.Errorf("course %d: %w", c.ID, err)
+			}
+			if assets[a.Asset] {
+				return fmt.Errorf("course %d: duplicate asset %s", c.ID, a.Asset)
+			}
+			assets[a.Asset] = true
+			previous := a.Revision
+			if a.Decision != "unverified" && c.Scope == "" {
+				return fmt.Errorf("course %d: review requires the exported scope", c.ID)
+			}
+			a.Revision, err = a.revision(c.Scope)
+			if err != nil {
+				return err
+			}
+			edits = append(edits, edit{c.ID, previous, a})
+		}
+	}
+	payload, err := json.Marshal(edits)
+	if err != nil {
+		return err
+	}
+	// Check scope and revisions under the same write lock. An exact replay
+	// succeeds. A single unmatched edit aborts the entire transaction.
+	query := `BEGIN IMMEDIATE;
+CREATE TEMP TABLE applied (n INTEGER CONSTRAINT stale_or_unknown_rights_review CHECK(n=%d));
+` + strings.TrimPrefix(dashboardCatalog, "PRAGMA query_only=ON;") + rightsCatalog + `
+INSERT INTO rights_reviews(account_id, course_id, asset, review)
+SELECT c.account_id,c.course_id,j.value->>'$.review.asset',j.value->'$.review'
+FROM json_each(CAST(X'%x' AS TEXT)) j
+JOIN eligible c ON c.account_id=%d AND c.run_id=CAST(X'%x' AS TEXT) AND c.course_id=j.value->>'$.course_id'
+LEFT JOIN rights_reviews r ON r.account_id=c.account_id AND r.course_id=c.course_id
+                         AND r.asset=j.value->>'$.review.asset'
+WHERE (r.asset IS NULL AND j.value->>'$.previous'='')
+   OR r.review->>'$.revision' IN (j.value->>'$.previous', j.value->>'$.review.revision')
+ON CONFLICT(account_id,course_id,asset) DO UPDATE SET review=excluded.review;
+INSERT INTO applied VALUES(changes());
+COMMIT;`
+	_, err = db.run(ctx, fmt.Sprintf(query, len(edits), payload, doc.AccountID, current.runID))
+	if err != nil {
+		return fmt.Errorf("import rights (check account, course IDs and current revisions): %w", err)
+	}
+	return nil
+}

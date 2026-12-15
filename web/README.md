@@ -1,0 +1,48 @@
+# Local course dashboard
+
+From the repository root initialize the local database with `go run ./cmd/analytics`
+or use an existing [analytics snapshot](../docs/analytics.md). Run:
+
+```sh
+go run ./cmd/dashboard -db .lingq/analytics.sqlite
+```
+
+Open [the dashboard](http://127.0.0.1:8765/). The course library uses the last
+complete English snapshot. Search by title or course ID, filter by visibility
+and open a course to inspect individual lessons. The report shows the current
+distribution of shared content. Open `/chapters` to compare [chapter traffic](../docs/chapters.md)
+or `/reviews` to check [rights review coverage](../docs/rights.md). Evidence,
+sources, territories and reviewer details stay in the local CLI register.
+Course titles stay in the dashboard. Use **LingQ 课程** to open a course on LingQ
+or **LingQ 阅读课文** to read a lesson in a new tab. These links use the English
+catalog's numeric IDs. Sign in to LingQ in that browser to view your private
+material. The dashboard sends no API key or lesson text with the link.
+Upload logs remain unavailable. Refresh to see a new snapshot. All pages work
+without JavaScript. HTMX enhances navigation and search when enabled.
+
+## Build
+
+Go embeds the templates, compiled Tailwind stylesheet, local scripts and icons.
+Building with the committed assets requires no Node installation or network.
+
+```sh
+go build -o .lingq/dashboard ./cmd/dashboard
+go test ./web
+```
+
+After editing CSS, templates or frontend dependencies, regenerate the assets
+and rebuild the binary. From the repository root with Node 22 and npm:
+
+```sh
+cd web
+npm ci
+npm run build
+```
+
+## Browser tests
+
+From `web/`, run `CHROME_CHANNEL=chrome npm test` if Chrome is installed.
+Alternatively run `npx playwright install chromium` then `npm test`.
+The tests start a temporary Go HTTP server with synthetic SQLite fixtures.
+They exercise keyboard navigation, pagination, filters, narrow screens,
+course details and request errors without using a real account.

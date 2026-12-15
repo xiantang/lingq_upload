@@ -1,72 +1,60 @@
+import argparse
 import os
 import re
-from glob import glob
-from os.path import basename
+from pathlib import Path
 
 import requests
 from dotenv import load_dotenv
 from requests_toolbelt.multipart.encoder import MultipartEncoder
 
 from generate_timestamp import generate_timestamp
+from upload_policy import upload_status, verify_private_collection
 
-folder = "/home/neo/project/test"
-listofmp3s = glob(folder + "**/*.mp3")
-
-# print(listofmp3s)
-
-collectionID = "1568793"
 load_dotenv()
-listofmp3s.sort()
 
 
-def num_sort(test_string):
-    return list(map(int, re.findall(r"\d+", test_string)))[0]
+def num_sort(path):
+    number = re.search(r"\d+", path.name)
+    return (int(number.group()) if number else float("inf"), path.name)
 
 
-listofmp3s.sort(key=num_sort)
-
-
-def uploading(mp3):
-    mp3name = basename(mp3)
-    title = mp3name[:-4]
-    t = title.split("-")[0].replace("_", " ")
-    subtitle = title + ".en.srt"
-    subtitle_path = folder + "/" + subtitle
-    body = [
-        ("language", "en"),
-        ("collection", str(collectionID)),
-        ("isHidden", "true"),
-        ("title", t),
-        ("save", "true"),
-        ("audio", (mp3name, open(mp3, "rb"), "audio/mpeg")),
-        ("file", (subtitle, open(subtitle_path, "rb"), "text/srt")),
-    ]
+def uploading(mp3, collection_id):
+    status = upload_status()
     key = os.getenv("APIKey")
-    #
-    m = MultipartEncoder(body)
-    h = {
-        "Authorization": key,
-        "Content-Type": m.content_type,
-        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36",
-    }
+    verify_private_collection(collection_id, key)
+    mp3 = Path(mp3)
+    subtitle = mp3.with_suffix(".en.srt")
+    title = mp3.stem.split("-")[0].replace("_", " ")
+    with open(mp3, "rb") as audio, open(subtitle, "rb") as captions:
+        body = MultipartEncoder([
+            ("language", "en"),
+            ("collection", str(collection_id)),
+            ("status", status),
+            ("isHidden", "true"),
+            ("title", title),
+            ("save", "true"),
+            ("audio", (mp3.name, audio, "audio/mpeg")),
+            ("file", (subtitle.name, captions, "text/srt")),
+        ])
+        response = requests.post(
+            "https://www.lingq.com/api/v3/en/lessons/import/", data=body,
+            headers={"Authorization": key, "Content-Type": body.content_type},
+        )
+        response.raise_for_status()
+    generate_timestamp(response.json()["id"])
 
-    r = requests.post(
-        "https://www.lingq.com/api/v3/en/lessons/import/", data=m, headers=h
-    )
-    print(r.text)
-    print(r.json())
-    lesson_id = r.json()["id"]
-    print("uploading audiofile...")
-    generate_timestamp(lesson_id)
+
+def main():
+    parser = argparse.ArgumentParser(description="Import MP3/SRT pairs into a private LingQ course.")
+    parser.add_argument("--collection-id", type=int, required=True)
+    parser.add_argument("directory", type=Path, help="Folder containing MP3 and .en.srt files.")
+    args = parser.parse_args()
+    files = sorted(args.directory.glob("*.mp3"), key=num_sort)
+    if not files:
+        parser.error("No MP3 files in the selected directory.")
+    for mp3 in files:
+        uploading(mp3, args.collection_id)
 
 
-for mp3 in listofmp3s:
-    try:
-        uploading(mp3)
-    except Exception as error:
-        # handle the exception
-        print(
-            "An exception occurred:", error
-        )  # An exception occurred: division by zero
-
-# yt-dlp -x --audio-format mp3 --convert-subs srt --write-auto-subs           --restrict-filenames     --playlist-reverse "https://www.youtube.com/watch?v=c6_aduAL25c&list=PLWYV8lHn0fV9rcRuxs_--mzLZewjziP4-&index=190"  --sub-format ttml --convert-subs srt --exec 'before_dl:fn=$(echo %(_filename)s| sed "s/%(ext)s/en.srt/g") && ffmpeg -fix_sub_duration -i "$fn" -c:s text "$fn".tmp.srt && mv "$fn".tmp.srt "$fn"'
+if __name__ == "__main__":
+    main()

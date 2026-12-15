@@ -31,17 +31,13 @@ func FetchCatalog(ctx context.Context, token, language string) (storage.Batch, e
 
 func fetchCatalog(ctx context.Context, base, token, language string) (storage.Batch, error) {
 	var batch storage.Batch
-	token = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(token), "Token "))
-	if token == "" || token == "Token" || strings.ContainsAny(token, " \t\r\n") {
-		return batch, fmt.Errorf("invalid or missing LingQ API key")
-	}
 	if !languageCode.MatchString(language) {
 		return batch, fmt.Errorf("invalid LingQ language code")
 	}
-	c := client{base, "Token " + token, &http.Client{
-		Timeout:       30 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}
+	c, err := newClient(base, token)
+	if err != nil {
+		return batch, err
+	}
 	var profile struct{ ID int64 }
 	if err := c.get(ctx, "/v2/profiles/me/", &profile); err != nil {
 		return batch, fmt.Errorf("read LingQ profile: %w", err)
@@ -54,6 +50,17 @@ func fetchCatalog(ctx context.Context, base, token, language string) (storage.Ba
 		return storage.Batch{AccountID: profile.ID}, err
 	}
 	return batch, nil
+}
+
+func newClient(base, token string) (client, error) {
+	token = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(token), "Token "))
+	if token == "" || token == "Token" || strings.ContainsAny(token, " \t\r\n") {
+		return client{}, fmt.Errorf("invalid or missing LingQ API key")
+	}
+	return client{base, "Token " + token, &http.Client{
+		Timeout:       30 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}, nil
 }
 
 // The /my/ list can include followed courses. Ownership comes from the
@@ -79,7 +86,7 @@ func (c client) catalog(ctx context.Context, language string, batch *storage.Bat
 		}
 		batch.Courses = append(batch.Courses, storage.Course{
 			ID: course.ID, Language: language, Title: course.Title, Level: course.Level,
-			Visibility: course.Status, RemoteDate: course.Date,
+			Visibility: course.Status, RemoteDate: course.Date, Tags: course.Tags,
 		})
 		if course.LessonsCount != nil && *course.LessonsCount == 0 {
 			continue
@@ -91,18 +98,27 @@ func (c client) catalog(ctx context.Context, language string, batch *storage.Bat
 		if course.LessonsCount != nil && *course.LessonsCount != len(lessons) {
 			return fmt.Errorf("lesson count changed for course %d", course.ID)
 		}
-		for _, l := range lessons {
-			if l.CollectionID != course.ID || seen[l.ID] || (l.ViewsCount != nil && *l.ViewsCount < 0) {
+		start := len(batch.Lessons)
+		for i, l := range lessons {
+			if l.CollectionID != course.ID || seen[l.ID] || (l.ViewsCount != nil && *l.ViewsCount < 0) || (l.Duration != nil && *l.Duration < 0) {
 				return fmt.Errorf("inconsistent lesson data for course %d", course.ID)
 			}
 			seen[l.ID] = true
 			if l.SharedByID != 0 && l.SharedByID != batch.AccountID {
 				continue
 			}
+			// Keep the original catalog position, including gaps for other owners.
+			position := int64(i + 1)
 			batch.Lessons = append(batch.Lessons, storage.Lesson{
-				ID: l.ID, CourseID: course.ID, Title: l.Title, Visibility: l.Status,
-				Views: l.ViewsCount, RemoteDate: l.Date,
+				ChapterPosition: &position,
+				ID:              l.ID, CourseID: course.ID, Title: l.Title, Visibility: l.Status,
+				Views: l.ViewsCount, RemoteDate: l.Date, DurationSeconds: l.Duration,
 			})
+		}
+		// A filtered tail would make the last owned lesson look like the
+		// final chapter. Mark its position unknown to suppress that ratio.
+		if n := len(batch.Lessons); n > start && batch.Lessons[n-1].ID != lessons[len(lessons)-1].ID {
+			batch.Lessons[n-1].ChapterPosition = nil
 		}
 	}
 	return nil
@@ -113,6 +129,8 @@ type item struct {
 	Title, Level, Status, Date   string
 	LessonsCount                 *int
 	ViewsCount                   *int64
+	Tags                         []string
+	Duration                     *int64
 }
 
 func (c client) list(ctx context.Context, path string) ([]item, error) {

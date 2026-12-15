@@ -7,8 +7,9 @@ WHERE NOT EXISTS (
       AND r.payload_hash = i.payload_hash
 );
 
-INSERT INTO sync_runs (account_id, run_id, observed_at, observation_day, status, payload_hash)
-SELECT account_id, run_id, observed_at, observation_day, status, payload_hash FROM batch;
+INSERT INTO sync_runs (account_id, run_id, observed_at, observation_day, status, payload_hash, expected_balance_hundredths)
+SELECT account_id, run_id, observed_at, observation_day, status, payload_hash,
+       payload ->> 'ExpectedBalanceHundredths' FROM batch;
 
 INSERT INTO run_languages (account_id, run_id, language)
 SELECT account_id, run_id, payload ->> 'CatalogLanguage'
@@ -26,10 +27,10 @@ FROM batch, json_each(payload, '$.Courses') WHERE true
 ON CONFLICT(account_id, course_id) DO UPDATE SET
     first_seen_at = min(first_seen_at, excluded.first_seen_at);
 
-INSERT INTO course_observations (account_id, run_id, course_id, title, visibility, level, remote_date)
+INSERT INTO course_observations (account_id, run_id, course_id, title, visibility, level, remote_date, tags)
 SELECT account_id, run_id, value ->> 'ID', value ->> 'Title',
        nullif(value ->> 'Visibility', ''), nullif(value ->> 'Level', ''),
-       nullif(value ->> 'RemoteDate', '')
+       nullif(value ->> 'RemoteDate', ''), value -> 'Tags'
 FROM batch, json_each(payload, '$.Courses');
 
 INSERT INTO lessons (account_id, lesson_id, first_seen_at)
@@ -38,10 +39,10 @@ FROM batch, json_each(payload, '$.Lessons') WHERE true
 ON CONFLICT(account_id, lesson_id) DO UPDATE SET
     first_seen_at = min(first_seen_at, excluded.first_seen_at);
 
-INSERT INTO lesson_observations (account_id, run_id, course_id, lesson_id, title, visibility, views, remote_date)
+INSERT INTO lesson_observations (account_id, run_id, course_id, lesson_id, title, visibility, views, remote_date, duration_seconds, chapter_position)
 SELECT account_id, run_id, value ->> 'CourseID', value ->> 'ID',
        value ->> 'Title', nullif(value ->> 'Visibility', ''),
-       value ->> 'Views', nullif(value ->> 'RemoteDate', '')
+       value ->> 'Views', nullif(value ->> 'RemoteDate', ''), value ->> 'DurationSeconds', value ->> 'ChapterPosition'
 FROM batch, json_each(payload, '$.Lessons');
 
 INSERT INTO point_transactions (account_id, transaction_id, run_id, occurred_at, kind, amount_hundredths)

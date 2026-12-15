@@ -36,19 +36,24 @@ func run(ctx context.Context, args []string) error {
 	var file, language string
 	var account int64
 	switch command {
-	case "backup", "restore", "import":
+	case "reconcile", "revenue":
+		flags.Int64Var(&account, "account", 0, "LingQ account ID")
+		if command == "reconcile" {
+			flags.StringVar(&file, "file", "", "private reconciliation JSON file")
+		}
+	case "backup", "restore", "import", "review-rights":
 		flags.StringVar(&file, "file", "", "backup database or import JSON file")
 	case "sync", "daily":
 		flags.StringVar(&language, "language", "en", "LingQ language code")
 		if command == "daily" {
 			flags.Int64Var(&account, "account", 0, "LingQ account ID")
 		}
-	case "init", "validate":
+	case "init", "validate", "points", "rights":
 	default:
-		return errors.New("expected init, sync, import, daily, validate, backup or restore")
+		return errors.New("expected init, sync, import, points, reconcile, revenue, rights, review-rights, daily, validate, backup or restore")
 	}
 	flags.Usage = func() {
-		fmt.Fprintln(flags.Output(), "Usage: analytics [init|sync|import|daily|validate|backup|restore] [flags]")
+		fmt.Fprintln(flags.Output(), "Usage: analytics [init|sync|import|points|reconcile|revenue|rights|review-rights|daily|validate|backup|restore] [flags]")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -63,7 +68,7 @@ func run(ctx context.Context, args []string) error {
 	switch command {
 	case "restore":
 		return storage.Restore(ctx, file, *path)
-	case "daily", "validate", "backup":
+	case "daily", "validate", "backup", "reconcile", "revenue", "rights", "review-rights":
 		if _, err := os.Stat(*path); err != nil {
 			return fmt.Errorf("open existing database: %w", err)
 		}
@@ -79,8 +84,47 @@ func run(ctx context.Context, args []string) error {
 		return nil
 	case "sync":
 		return syncCatalog(ctx, db, language, lingq.FetchCatalog)
+	case "points":
+		b, err := lingq.FetchPoints(ctx, os.Getenv("APIKey"))
+		if err != nil {
+			return err
+		}
+		b.ObservedAt = time.Now().UTC()
+		b.Status = "complete"
+		b.RunID = "points-" + b.ObservedAt.Format(time.RFC3339Nano)
+		if err := db.Import(ctx, b); err != nil {
+			return err
+		}
+		fmt.Printf("Recorded %d point transactions.\n", len(b.Transactions))
+		return nil
+	case "reconcile":
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return fmt.Errorf("read private configuration: %w", err)
+		}
+		return db.SetRevenueConfig(ctx, account, data)
+	case "revenue":
+		summary, err := db.Revenue(ctx, account)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(summary)
 	case "import":
 		return importFile(ctx, db, file)
+	case "rights":
+		register, err := db.Rights(ctx)
+		if err != nil {
+			return err
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(register)
+	case "review-rights":
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return fmt.Errorf("read private reviews: %w", err)
+		}
+		return db.ImportRights(ctx, data)
 	case "backup":
 		return db.Backup(ctx, file)
 	case "validate":

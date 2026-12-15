@@ -1,0 +1,99 @@
+{{define "periods"}}
+<div class="report-head">
+<h1>{{.Heading}}</h1>
+<div class="segments" aria-label="统计周期">
+{{range windows}}<a {{if eq $.Days .}}aria-current="true"{{end}} href="{{$.Section}}?days={{.}}{{if $.Scope}}&scope=lessons{{end}}{{if $.Chapter.ID}}&course={{$.Chapter.ID}}{{end}}">{{if .}}{{.}} 天{{else}}累计{{end}}</a>{{end}}
+</div>
+</div>
+{{end}}
+
+{{define "revenue"}}
+{{$r := .Revenue}}
+<div class="report-head"><h1>积分与收益</h1>
+{{if $r.Total.Transactions}}<span class="badge {{if $r.Reconciled}}shared{{end}}">{{if $r.Reconciled}}余额已核对{{else}}待核对{{end}} · {{$r.Total.Transactions}} 笔流水</span>{{end}}
+</div>
+{{if not $r.Total.Transactions}}
+<div class="card info">还没有积分流水。请先同步账户积分。</div>
+{{else}}
+<dl class="metrics revenue">
+<div><dt>{{.Latest.Period}} 奖励积分</dt><dd>{{points .Latest.Rewards}}</dd><small>月目标 {{num $r.GoalPoints}} · {{goal .Latest.Rewards $r.GoalPoints}}</small></div>
+<div><dt>累计奖励积分</dt><dd>{{points $r.Total.Rewards}}</dd><small>估算价值 US$ {{fixed $r.Total.EstimatedUSDCents}}</small></div>
+<div><dt>期末积分余额</dt><dd>{{points $r.Total.Closing}}</dd><small>已扣除续费、提现与其他消费</small></div>
+<div><dt>累计净到账</dt>{{range $r.Total.Cash}}<dd>{{.Currency}} {{fixed .Net}}</dd><small>支付手续费 {{.Currency}} {{fixed .Fees}}</small>{{else}}<dd>—</dd><small>尚无到账凭证</small>{{end}}</div>
+</dl>
+{{if not $r.Reconciled}}<p class="error">请核对期末余额、缺失月份和调整记录。待分类 {{ $r.Total.Unclassified }} 笔。{{range $r.MissingMonths}}缺少 {{.}} 流水。{{end}}</p>{{end}}
+<section class="card chart">
+<h2>每月奖励积分</h2>
+<div class="bars" aria-label="每月奖励积分柱状图">
+{{range $r.Months}}
+<a href="#m{{.Period}}" hx-boost="false" title="{{.Period}} · {{points .Rewards}} 积分" aria-label="{{.Period}} · {{points .Rewards}} 积分"><span style="height:{{height .Rewards $.Peak}}%"></span></a>
+{{end}}
+</div>
+<div class="axis"><span>{{(index $r.Months 0).Period}}</span><span>单月最高 {{points .Peak}} 积分</span><span>{{.Latest.Period}}</span></div>
+</section>
+<section class="card report"><h2>年度汇总</h2>
+<div class="table-scroll"><table><thead><tr><th>年份</th><th>奖励积分</th><th>奖励估值 (USD)</th><th>会员续费积分</th><th>提现积分</th><th>期末余额</th></tr></thead>
+<tbody>{{range newest $r.Years}}<tr><td>{{.Period}}</td><td>{{points .Rewards}}</td><td>{{fixed .EstimatedUSDCents}}</td><td>{{points .Renewals}}</td><td>{{points .Redemptions}}</td><td>{{points .Closing}}</td></tr>{{end}}</tbody></table></div>
+<p>每 {{num $r.PointsPerUSD}} 积分按 1 美元估算。估值不等于实际到账。</p></section>
+{{if $r.Total.Cash}}<section class="card report"><h2>到账与运营成本</h2>
+<div class="table-scroll"><table><thead><tr><th>月份</th><th>币种</th><th>转账金额</th><th>手续费</th><th>净到账</th><th>已录入成本</th></tr></thead>
+<tbody>{{range newest $r.Months}}{{$m := .Period}}{{range .Cash}}<tr><td>{{$m}}</td><td>{{.Currency}}</td><td>{{fixed .Gross}}</td><td>{{fixed .Fees}}</td><td>{{fixed .Net}}</td><td>{{fixed .Expenses}}</td></tr>{{end}}{{end}}</tbody></table></div></section>{{end}}
+<section class="card report"><h2>每月积分明细</h2>
+<div class="table-scroll"><table><thead><tr><th>月份</th><th>期初</th><th>奖励</th><th>续费</th><th>提现</th><th>消费</th><th>退款</th><th>调整</th><th>期末</th></tr></thead>
+<tbody>{{range newest $r.Months}}<tr id="m{{.Period}}"><td>{{.Period}}</td><td>{{points .Opening}}</td><td>{{points .Rewards}}</td><td>{{points .Renewals}}</td><td>{{points .Redemptions}}</td><td>{{points .Charges}}</td><td>{{points .Refunds}}</td><td>{{points .Adjustments}}</td><td>{{points .Closing}}</td></tr>{{end}}</tbody></table></div></section>
+{{end}}{{end}}
+
+{{define "trending"}}
+{{template "periods" .}}
+{{$t := .Trends}}
+<p class="note mb-5">{{if .Days}}{{$t.Start}} 至 {{$t.AsOf}} · 有效日间隔 {{$t.CoveredDays}} / {{.Days}} · 上期 {{$t.PreviousCoveredDays}} / {{.Days}}{{else}}截至 {{or $t.AsOf "—"}} · 当前已分享课时的累计浏览量{{end}}</p>
+{{if and .Days (lt $t.CoveredDays .Days)}}<p class="notice">完整快照还不足 {{.Days}} 个日间隔。缺失的新增浏览量显示为「—」，不计为零。<a class="link" href="/trending">查看累计排行</a></p>{{end}}
+<section class="card report">
+<div class="report-controls">
+<div class="segments">
+<a href="/trending?days={{.Days}}&status={{.Filter}}" {{if not .Scope}}aria-current="true"{{end}}>课程</a>
+<a href="/trending?days={{.Days}}&scope=lessons&status={{.Filter}}" {{if .Scope}}aria-current="true"{{end}}>课时</a>
+</div>
+{{if .Days}}<form method="get" action="/trending">
+<input type="hidden" name="days" value="{{.Days}}"><input type="hidden" name="scope" value="{{.Scope}}">
+<select name="status" aria-label="趋势状态"><option value="">全部状态</option>{{range statuses}}<option value="{{.}}" {{if eq $.Filter .}}selected{{end}}>{{trend .}}</option>{{end}}</select>
+<button>筛选</button></form>{{end}}
+</div>
+<div class="table-scroll"><table><thead><tr><th>{{if .Scope}}课时{{else}}课程{{end}}</th><th>{{if .Days}}新增浏览{{else}}累计浏览{{end}}</th>
+{{if .Days}}<th>环比</th><th>状态</th><th>有效天数</th><th>每活跃日</th>{{end}}
+<th>有效课时</th><th>每小时音频</th></tr></thead><tbody>
+{{range $i,$row:=.Rows}}<tr><td><a class="rank-name" href="/courses/{{.CourseID}}{{if $.Scope}}#lesson-{{.ID}}{{end}}"><b>{{if .Views}}{{rank $ $i}}{{else}}—{{end}}</b><span>{{or .Title "未命名"}}{{if $.Scope}}<small>{{.CourseTitle}}</small>{{end}}</span></a>
+<small class="item-links ml-10">{{if $.Scope}}{{template "lingq-reader" .ID}}{{end}}{{template "lingq-course" .CourseID}}</small></td>
+<td>{{num .Views}}</td>
+{{if $.Days}}<td>{{percent .GrowthPct}}</td><td><span class="badge {{if eq .Status "rising"}}shared{{end}}">{{trend .Status}}</span></td><td>{{.CoveredDays}} / {{$.Days}}</td><td>{{decimal .ViewsPerActiveDay}}</td>{{end}}
+<td>{{.CoveredLessons}} / {{.LessonCount}}</td><td>{{decimal .ViewsPerAudioHour}}</td></tr>
+{{else}}<tr><td colspan="8">没有符合条件的记录</td></tr>{{end}}</tbody></table></div>
+<footer><span>共 {{num .Total}} 条</span><div class="flex items-center gap-3">
+{{if gt .Page 1}}<a class="pager" href="{{.TrendURL (prev .Page)}}">上一页</a>{{end}}第 {{.Page}} 页{{if more .}}<a class="pager" href="{{.TrendURL (next .Page)}}">下一页</a>{{end}}</div></footer></section>
+<p class="note">环比对照前一个等长周期。上期为零或数据不全时不显示百分比。活跃日指浏览量有增长的日期。每小时音频指浏览量除以音频时长。</p>
+{{end}}
+
+{{define "groups"}}
+<div class="table-scroll"><table><thead><tr><th>名称</th><th>课程</th><th>有效 / 总课时</th><th>浏览量</th><th>每课时</th><th>流量占比</th></tr></thead><tbody>
+{{range .}}<tr><td>{{if .CourseID}}<a class="link" href="/courses/{{.CourseID}}">{{.Name}}</a><small>{{template "lingq-course" .CourseID}}</small>{{else}}{{label .Name}}{{end}}</td><td>{{.Courses}}</td><td>{{.EligibleLessons}} / {{.Lessons}}</td><td>{{num .Views}}</td><td>{{decimal .ViewsPerLesson}}</td><td>{{if .Share}}<progress max="100" value="{{decimal .Share}}" aria-label="流量占比"></progress>{{end}}{{percent .Share}}</td></tr>
+{{else}}<tr><td colspan="6">暂无可比较的数据</td></tr>{{end}}</tbody></table></div>
+{{end}}
+
+{{define "performance"}}
+{{template "periods" .}}
+{{$p:=.Performance}}
+<p class="note mb-5">截至 {{or $p.AsOf "—"}} · {{if .Days}}最近 {{.Days}} 天新增浏览量{{else}}当前已分享课时的累计浏览量{{end}} · 浏览量不能直接换算成课程收益</p>
+<dl class="metrics">
+<div><dt>有效浏览量</dt><dd>{{num $p.Total.Views}}</dd></div>
+<div><dt>有效课时 / 已分享课时</dt><dd>{{num $p.Total.EligibleLessons}} / {{num $p.Total.Lessons}}</dd></div>
+<div><dt>平均每课时浏览量</dt><dd>{{decimal $p.Total.ViewsPerLesson}}</dd></div>
+<div><dt>前十课程流量占比</dt><dd>{{percent $p.TopTenShare}}</dd></div>
+</dl>
+{{if lt $p.Total.EligibleLessons $p.Total.Lessons}}<p class="notice">只统计完整可比的课时。缺失快照、计数回退或分享状态变化会影响覆盖率。</p>{{end}}
+<section class="card report"><h2>内容来源</h2>{{template "groups" $p.Sources}}<p>按课程名称识别来源，无法识别的课程单独列出。</p></section>
+<section class="card report"><h2>热门课程 · 前十</h2>{{template "groups" $p.TopCourses}}</section>
+<section class="card report"><h2>难度</h2>{{template "groups" $p.Levels}}</section>
+<section class="card report"><h2>题材</h2>{{template "groups" $p.Genres}}<p>按课程标签归类。题材不明确时保留为未识别。</p></section>
+<section class="card report"><h2>新课与已有课程</h2>{{template "groups" $p.Cohorts}}<p>以周期开始前的快照日期为基准，近 30 天和之后创建的课程计为新课。累计视图以最近快照为基准。</p></section>
+<section class="card report"><h2>难度 × 题材</h2>{{template "groups" $p.LevelGenres}}</section>
+{{end}}

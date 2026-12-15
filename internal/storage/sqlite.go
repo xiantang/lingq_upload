@@ -19,7 +19,31 @@ import (
 var scripts embed.FS
 
 // Store is a file-backed SQLite database. Each operation uses its own connection.
-type Store struct{ path string }
+type Store struct {
+	path     string
+	readOnly bool
+}
+
+// OpenReadOnly requires an initialized database and never applies migrations.
+func OpenReadOnly(ctx context.Context, path string) (*Store, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("resolve database path: %w", err)
+	}
+	db := &Store{path: absolute, readOnly: true}
+	files, err := scripts.ReadDir("migrations")
+	if err != nil {
+		return nil, err
+	}
+	version, err := db.run(ctx, "PRAGMA user_version;")
+	if err != nil {
+		return nil, fmt.Errorf("open read-only database: %w", err)
+	}
+	if version != strconv.Itoa(len(files)) {
+		return nil, fmt.Errorf("unsupported schema version %s: run analytics init to upgrade", version)
+	}
+	return db, nil
+}
 
 // Open creates the database if needed and applies pending migrations.
 func Open(ctx context.Context, path string) (*Store, error) {
@@ -48,7 +72,11 @@ func Open(ctx context.Context, path string) (*Store, error) {
 }
 
 func (db *Store) run(ctx context.Context, sql string) (string, error) {
-	cmd := exec.CommandContext(ctx, "sqlite3", "-batch", "-bail", "-init", os.DevNull, db.path)
+	args := []string{"-batch", "-bail", "-init", os.DevNull}
+	if db.readOnly {
+		args = append(args, "-readonly")
+	}
+	cmd := exec.CommandContext(ctx, "sqlite3", append(args, db.path)...)
 	cmd.Stdin = strings.NewReader(".timeout 5000\nPRAGMA foreign_keys=ON;\n" + sql + "\n")
 	out, err := cmd.Output()
 	if ctx.Err() != nil {
@@ -106,20 +134,22 @@ func (db *Store) migrate(ctx context.Context) error {
 
 // Batch contains one account's observed data. Reuse RunID only for an identical retry.
 type Batch struct {
-	AccountID       int64
-	RunID           string
-	ObservedAt      time.Time
-	Status          string
-	CatalogLanguage string        `json:",omitempty"` // Set even for an empty catalog.
-	Courses         []Course      `json:",omitempty"`
-	Lessons         []Lesson      `json:",omitempty"`
-	Transactions    []Transaction `json:",omitempty"`
+	AccountID                 int64
+	RunID                     string
+	ObservedAt                time.Time
+	Status                    string
+	CatalogLanguage           string        `json:",omitempty"` // Set even for an empty catalog.
+	Courses                   []Course      `json:",omitempty"`
+	Lessons                   []Lesson      `json:",omitempty"`
+	Transactions              []Transaction `json:",omitempty"`
+	ExpectedBalanceHundredths *int64        `json:",omitempty"`
 }
 
 // Course describes an owned course as seen at sync time.
 type Course struct {
 	ID                                             int64
 	Language, Title, Visibility, Level, RemoteDate string
+	Tags                                           []string `json:",omitempty"`
 }
 
 // Lesson records a cumulative counter. Nil means the view count was unavailable.
@@ -127,6 +157,8 @@ type Lesson struct {
 	ID, CourseID                  int64
 	Title, Visibility, RemoteDate string
 	Views                         *int64
+	DurationSeconds               *int64 `json:",omitempty"`
+	ChapterPosition               *int64 `json:",omitempty"`
 }
 
 // Transaction holds a signed point amount in hundredths, independent of cash receipts.

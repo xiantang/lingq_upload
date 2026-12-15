@@ -14,7 +14,7 @@ go build -o .lingq/analytics ./cmd/analytics
 .lingq/analytics validate
 ```
 
-Only `sync` contacts LingQ. It reads `APIKey` from the process environment
+Only `sync` and [`points`](revenue.md) contact LingQ. Each reads `APIKey` from the process environment
 and accepts a bare key or the full Token authorization value. Keep credentials
 out of arguments, logs and JSON files. The CLI does not load a .env file.
 Use your own authorized account. The [LingQ REST documentation](https://www.lingq.com/apidocs/api-2.0.html#courses)

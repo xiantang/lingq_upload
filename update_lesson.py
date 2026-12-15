@@ -5,6 +5,7 @@ import requests
 from dotenv import load_dotenv
 
 from generate_timestamp import get_lessons
+from upload_policy import upload_status
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +17,7 @@ header = {"Authorization": key, "Content-Type": "application/json"}
 
 
 def update_metadata(collectonID, tags, level):
+    upload_status()
     logger.debug(f"Updating metadata for collection {collectonID} - Level: {level}, Tags: {tags}")
     lessons = get_lessons(collectonID)
     lesson_ids = []
@@ -55,17 +57,3 @@ def update_metadata(collectonID, tags, level):
         logger.info(f"Updated level to {level} for {len(lesson_ids)} lessons")
     else:
         logger.error(f"Failed to update level - Status: {r.status_code}")
-    shared_body = {
-        "ids": lesson_ids,
-        "status": "shared",
-    }
-
-    r = requests.post(
-        url,
-        headers=header,
-        json=shared_body,
-    )
-    if r.status_code == 200:
-        logger.info(f"Set status to 'shared' for {len(lesson_ids)} lessons")
-    else:
-        logger.error(f"Failed to update status - Status: {r.status_code}")

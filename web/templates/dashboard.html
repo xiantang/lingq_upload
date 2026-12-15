@@ -1,0 +1,119 @@
+{{define "layout"}}<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"historyCacheSize":0,"selfRequestsOnly":true}'>
+<title>{{.Heading}} · LingQ 课程中心</title>
+<link rel="icon" href="/assets/book.svg">
+<link rel="stylesheet" href="/assets/dashboard.css">
+<script defer src="/assets/htmx.min.js"></script>
+<script defer src="/assets/dashboard.js"></script>
+</head>
+<body hx-boost="true" hx-history="false">
+<a class="sr-only focus:not-sr-only" href="#main">跳至主要内容</a>
+<header>
+<div class="wrap flex items-center gap-x-10 flex-wrap">
+<a class="brand flex gap-3 items-center" href="/"><img src="/assets/book.svg" width="34" height="34" alt="">LingQ 课程中心</a>
+<nav aria-label="主导航">
+<a href="/courses" {{if or (eq .Section "/") (eq .Section "/courses") .Course.ID}}aria-current="page"{{end}}>课程库</a>
+<a href="/trending" {{if eq .Section "/trending"}}aria-current="page"{{end}}>热度排行</a>
+<a href="/performance" {{if eq .Section "/performance"}}aria-current="page"{{end}}>内容表现</a>
+<a href="/chapters" {{if eq .Section "/chapters"}}aria-current="page"{{end}}>章节对比</a>
+<a href="/revenue" {{if eq .Section "/revenue"}}aria-current="page"{{end}}>积分收益</a>
+<a href="/reports" {{if eq .Section "/reports"}}aria-current="page"{{end}}>报告</a>
+<a href="/reviews" {{if eq .Section "/reviews"}}aria-current="page"{{end}}>版权审核</a>
+<a href="/uploads" {{if eq .Section "/uploads"}}aria-current="page"{{end}}>上传记录</a>
+</nav>
+<span class="ml-auto text-xs text-slate-600 flex items-center gap-2">
+<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>只读</span>
+</div>
+</header>
+<main class="wrap" id="main" tabindex="-1">
+<p id="request-error" role="alert" class="error" hidden>请求失败，请检查本地服务并重试。<a href="/" hx-boost="false">重新加载</a></p>
+{{if eq .Section "error"}}<h1>{{.Heading}}</h1><a class="link" href="/">返回课程库</a>
+{{else if eq .Section "/revenue"}}{{template "revenue" .}}
+{{else if eq .Section "/trending"}}{{template "trending" .}}
+{{else if eq .Section "/performance"}}{{template "performance" .}}
+{{else if eq .Section "/chapters"}}{{template "chapters" .}}
+{{else if .Course.ID}}{{template "detail" .}}
+{{else}}
+<div class="flex items-baseline justify-between gap-2 flex-wrap mb-6">
+<h1>{{.Heading}}</h1>
+<span class="note">最近完整同步 · {{if .Overview.ObservedAt}}{{local .Overview.ObservedAt}} SGT{{else}}暂无记录{{end}}</span></div>
+{{if or (eq .Overview.LastStatus "failed") (eq .Overview.LastStatus "partial")}}<p role="status" class="error">最近一次同步未完成（{{local .Overview.LastSyncAt}} SGT），以下仅展示完整快照。</p>{{end}}
+{{if eq .Section "/reviews"}}
+{{template "reviews" .Rights}}
+{{else if eq .Section "/uploads"}}
+<section class="card info"><h2>暂无本地上传日志</h2><p>当前版本仅同步 LingQ 课程。课程日期和首次同步日期均无法确认实际上传时间。</p><a href="/courses" class="link">查看同步课程 →</a></section>
+{{else}}
+{{template "stats" .Overview}}
+{{if eq .Section "/reports"}}
+<section class="card info"><h2>分享状态分布</h2>
+<dl class="divide-y divide-slate-100">
+<div><dt>已分享课程</dt><dd>{{num .Overview.SharedCourses}} / {{num .Overview.Courses}}</dd></div>
+<div><dt>私密课程</dt><dd>{{num .Overview.PrivateCourses}} / {{num .Overview.Courses}}</dd></div>
+<div><dt>已分享课时</dt><dd>{{num .Overview.SharedLessons}} / {{num .Overview.Lessons}}</dd></div>
+</dl>
+<p>统计基于最近的完整快照。课程与课时的分享状态独立统计。累计浏览量包含不同可见状态的课时，无法推算单本书的收益。</p></section>
+{{else}}{{template "library" .}}{{end}}
+{{end}}{{end}}
+</main></body></html>{{end}}
+
+{{define "stats"}}
+<dl class="metrics">
+<div><dt><svg class="icon" viewBox="0 0 24 24"><path d="M3 4h6c2 0 3 2 3 3v14c0-2-1-3-3-3H3zM21 4h-6c-2 0-3 2-3 3v14c0-2 1-3 3-3h6z"/></svg>课程总数</dt><dd>{{num .Courses}}</dd></div>
+<div><dt><svg class="icon" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM10 9l5 3-5 3z"/></svg>课时总数</dt><dd>{{num .Lessons}}</dd></div>
+<div><dt><svg class="icon" viewBox="0 0 24 24"><circle r="9" cx="12" cy="12"/><path d="M3 12h18M12 3a13 13 0 0 0 0 18M12 3a13 13 0 0 1 0 18"/></svg>已分享课时</dt><dd>{{num .SharedLessons}}</dd></div>
+<div><dt><svg class="icon" viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>累计浏览量</dt><dd>{{num .Views}}</dd></div>
+</dl>{{end}}
+
+{{define "library"}}
+<section class="card">
+<form method="get" action="/courses" hx-push-url="true" role="search">
+<label class="search flex-1">
+<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+<input aria-label="搜索课程" placeholder="搜索课程名称" type="search" name="q" value="{{.Query}}">
+</label>
+<select aria-label="可见状态" name="visibility">
+<option value="">全部状态</option>
+<option value="shared" {{if eq .Visibility "shared"}}selected{{end}}>已分享</option>
+<option value="private" {{if eq .Visibility "private"}}selected{{end}}>私密</option>
+<option value="unknown" {{if eq .Visibility "unknown"}}selected{{end}}>未知</option>
+<option value="other" {{if eq .Visibility "other"}}selected{{end}}>其他</option>
+</select>
+<input type="hidden" name="page_size" value="{{.PageSize}}">
+<button type="submit">筛选</button>
+{{if or .Visibility .Query}}<a class="link" href="/courses">清除</a>{{end}}
+</form>
+{{if .Courses}}
+<table aria-label="课程列表">
+<thead><tr><th>课程名称</th><th>状态</th><th class="optional">难度</th><th>课时</th><th class="compact">浏览量</th><th class="optional">课程日期</th></tr></thead>
+<tbody>
+{{range .Courses}}<tr>
+<td><div class="flex items-center gap-3"><span class="book" aria-hidden="true"></span><div class="min-w-0">
+<a class="title" href="/courses/{{.ID}}">{{or .Title "未命名课程"}}</a>
+<small class="item-links">ID {{.ID}} {{template "lingq-course" .ID}}</small>
+</div></div></td>
+<td>{{template "badge" .Visibility}}</td><td class="optional">{{or .Level "—"}}</td>
+<td>{{num .Lessons}}</td><td class="compact">{{num .Views}}</td><td class="optional">{{or .RemoteDate "—"}}</td>
+</tr>{{end}}</tbody></table>
+{{else}}<div class="info text-center">{{if .Overview.ObservedAt}}没有符合条件的课程{{else}}还没有完整快照。请先运行 <code>analytics sync</code>。{{end}}</div>{{end}}
+<footer>
+<span>共 {{num .Total}} 门课程</span><div class="flex items-center gap-3">
+{{if gt .Page 1}}<a class="pager" href="{{.PageURL (prev .Page)}}">上一页</a>{{end}}第 {{.Page}} 页{{if more .}}<a class="pager" href="{{.PageURL (next .Page)}}">下一页</a>{{end}}
+</div></footer>
+</section>{{end}}
+
+{{define "badge"}}<span class="badge {{if eq . "shared"}}shared{{end}}">{{visibility .}}</span>{{end}}
+
+{{define "detail"}}
+<a class="link" href="/courses">← 课程库</a>
+<h1 class="mt-5">{{or .Course.Title "未命名课程"}}</h1>
+<div class="my-5 flex flex-wrap items-center gap-4 text-slate-600 text-sm">
+{{template "badge" .Course.Visibility}} <span>ID {{.Course.ID}}</span><span>{{or .Course.Level "难度未知"}}</span><span>{{.Course.Lessons}} 节课</span><span>{{num .Course.Views}} 次累计浏览</span>
+{{template "lingq-course" .Course.ID}}
+{{range .Lessons}}{{if eq .Visibility "shared"}}<a class="link" href="/chapters?course={{$.Course.ID}}">查看章节对比 →</a>{{break}}{{end}}{{end}}</div>
+<section class="card"><table aria-label="课时列表"><thead><tr><th>课时名称</th><th>状态</th><th class="compact">课时日期</th><th>浏览量</th></tr></thead>
+<tbody>{{range .Lessons}}<tr id="lesson-{{.ID}}"><td>{{or .Title "未命名课时"}}<small class="item-links">ID {{.ID}} {{template "lingq-reader" .ID}}</small></td><td>{{template "badge" .Visibility}}</td><td class="compact">{{or .RemoteDate "—"}}</td><td>{{num .Views}}</td></tr>
+{{else}}<tr><td colspan="4">此课程暂无课时</td></tr>{{end}}</tbody></table></section>{{end}}
