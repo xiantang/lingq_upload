@@ -4,6 +4,46 @@ Use a private database and an authorized account. The ledger contains account
 IDs and financial information. Keep the database, exports, payment records and
 configuration outside version control. Use synthetic data in CI.
 
+## Read the dashboard
+
+Open **积分收益** on the [local dashboard](../web/README.md). The dashboard
+serves the same English account as the latest complete catalog. Financial
+data is available to local users and, if enabled, the explicitly allowed
+Tailscale peer. There is no separate user login. Only enable remote access
+on devices whose users may read the ledger.
+
+Use the month fields or open `/revenue?from=2025-12&to=2026-02`. Both
+endpoints are inclusive. Leave either bound blank for an open range. Both
+bounds use `YYYY-MM`. Invalid, reversed or repeated bounds return HTTP 400.
+The chart, yearly subtotals and totals use the selected months. Opening
+and closing balances retain the earlier account history. Reconciliation
+always checks the full ledger. A gap outside the selected range can keep
+the account marked for review.
+
+The monthly table lists signed point changes including renewals and
+redemptions. The USD estimate uses the configured conversion rate. The
+cash table shows receipts, fees and operating expenses separately in each
+currency. A month with recorded expenses alone has no confirmed receipt.
+Missing ledger months are flagged and excluded from the rewards chart.
+
+### Observed points per 1,000 views
+
+For each completed Singapore calendar month, the dashboard divides the
+account's reward points by observed new views of shared English lessons
+in that same month and multiplies by 1,000. Both values must be positive.
+The ledger must reconcile and have no gaps. A completed points sync after
+month-end is required, even if a balance checked earlier in that month
+matched. The table shows a dash and the reason whenever the comparison is
+unavailable.
+
+The view count requires the last complete snapshot of the preceding
+month's final day and every day of the selected month. Consecutive daily
+snapshots must cover the same shared lessons, with known counters that
+never decrease. The coverage column counts usable daily intervals. Missing
+intervals are never extrapolated. Reward postings may lag activity or
+cross month boundaries. This observed ratio cannot establish a fixed rate
+or allocate earnings to a course.
+
 ## Refresh and review
 
 From the repository root, with `APIKey` already set in the environment, run

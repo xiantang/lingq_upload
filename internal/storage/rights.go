@@ -71,21 +71,9 @@ shared AS (
     WHERE visibility='shared' OR shared_lessons>0
 )`
 
-// Rights reports review coverage. Neither a source name nor visibility confers clearance.
-func (db *Store) Rights(ctx context.Context) (RightsReport, error) {
-	var snapshot struct {
-		RightsReport
-		Run string `json:"run_id"`
-		CatalogSync
-	}
-	// The ordered JSON inventory is a string here, then replaced by its hash.
-	// Include private lessons too, but exclude changing popularity counters.
-	raw, err := db.run(ctx, dashboardSync+rightsCatalog+`
-SELECT json_object(`+syncFields+`,
-    'run_id', (SELECT run_id FROM latest),
-    'account_id', (SELECT account_id FROM latest),
-    'as_of', (SELECT observation_day FROM latest),
-    'courses', json_group_array(json_object(
+// The ordered JSON inventory is a string here, then replaced by its hash.
+// Include private lessons too, but exclude changing popularity counters.
+const rightsInventory = `(SELECT json_group_array(json_object(
         'id', course_id, 'title', title, 'visibility', visibility, 'shared_lessons', shared_lessons,
         'scope', json_array(account_id,course_id,title,visibility,remote_date,(
             SELECT json_group_array(json_array(lesson_id,title,visibility,remote_date,duration_seconds,chapter_position))
@@ -95,8 +83,22 @@ SELECT json_object(`+syncFields+`,
         )) || '',
         'assets', (SELECT json_group_array(json(review)) FROM rights_reviews r
                    WHERE r.account_id=c.account_id AND r.course_id=c.course_id)
-    ))
-) FROM (SELECT * FROM eligible ORDER BY title,course_id) c;`)
+    )) FROM (SELECT * FROM eligible ORDER BY title,course_id) c)`
+
+// Rights reports review coverage. Neither a source name nor visibility confers clearance.
+func (db *Store) Rights(ctx context.Context) (RightsReport, error) {
+	var snapshot struct {
+		RightsReport
+		Run string `json:"run_id"`
+		CatalogSync
+	}
+	raw, err := db.run(ctx, dashboardSync+rightsCatalog+`
+SELECT json_object(`+syncFields+`,
+    'run_id', (SELECT run_id FROM latest),
+    'account_id', (SELECT account_id FROM latest),
+    'as_of', (SELECT observation_day FROM latest),
+    'courses', `+rightsInventory+`
+);`)
 	if err != nil {
 		return RightsReport{}, fmt.Errorf("read rights inventory: %w", err)
 	}
@@ -106,11 +108,18 @@ SELECT json_object(`+syncFields+`,
 	report := snapshot.RightsReport
 	report.runID = snapshot.Run
 	report.Sync = snapshot.CatalogSync
+	if err := report.summarize(); err != nil {
+		return RightsReport{}, err
+	}
+	return report, nil
+}
+
+func (report *RightsReport) summarize() error {
 	for i := range report.Courses {
 		c := &report.Courses[i]
 		c.Scope = fmt.Sprintf("%x", sha256.Sum256([]byte(c.Scope)))
 		if err := c.summarize(); err != nil {
-			return RightsReport{}, fmt.Errorf("course %d: %w", c.ID, err)
+			return fmt.Errorf("course %d: %w", c.ID, err)
 		}
 		report.TotalAssets += len(c.Assets)
 		report.ReviewedAssets += c.ReviewedAssets
@@ -123,7 +132,7 @@ SELECT json_object(`+syncFields+`,
 			report.PendingCourses++
 		}
 	}
-	return report, nil
+	return nil
 }
 
 // A reviewed revision covers the content observed at review time. An initial

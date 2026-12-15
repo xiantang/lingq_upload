@@ -31,17 +31,20 @@ type overview struct {
 
 type page struct {
 	analysis
-	Section, Heading string
-	Filters          storage.LibraryFilters
-	Sources          []string
-	Uploads          []upload
-	History          []upload `json:"upload_history"`
-	Preview          []entry
-	Overview         overview
-	Course           entry
-	Lessons, Courses []entry
-	Total, Page      int
-	PageSize         int `json:"page_size"`
+	lessonList
+	Ops                storage.OperationsReport
+	Stale, PendingOnly bool
+	Section, Heading   string
+	Filters            storage.LibraryFilters
+	Sources            []string
+	Uploads            []upload
+	History            []upload `json:"upload_history"`
+	Preview            []entry
+	Overview           overview
+	Course             entry
+	Lessons, Courses   []entry
+	Total, Page        int
+	PageSize           int `json:"page_size"`
 }
 
 func number(value any) string {
@@ -122,21 +125,33 @@ func Handler(db *storage.Store) http.Handler {
 		switch p.Section {
 		case "/", "/courses", "/uploads":
 			status = p.loadLibrary(ctx, db, r.URL.RawQuery)
+		case "/lessons":
+			status = p.loadLessons(ctx, db, r.URL.RawQuery)
 		case "/revenue", "/trending", "/performance", "/chapters":
 			status = p.loadReport(ctx, db, r.URL)
 		case "/reports":
-			p.Heading = "学习报告"
-			raw, err := db.DashboardOverview(ctx)
-			if !decode(raw, err, &p.Overview) {
-				status = http.StatusInternalServerError
-			}
+			status = p.loadOperations(ctx, db, r.URL.RawQuery, time.Now())
 		case "/reviews":
 			p.Heading = "版权审核"
+			p.PendingOnly = r.URL.RawQuery == "status=pending"
+			if r.URL.RawQuery != "" && !p.PendingOnly {
+				status = http.StatusBadRequest
+				break
+			}
 			var err error
 			p.Rights, err = db.Rights(ctx)
 			p.Overview.ObservedAt = p.Rights.Sync.ObservedAt
 			p.Overview.LastSyncAt = p.Rights.Sync.LastSyncAt
 			p.Overview.LastStatus = p.Rights.Sync.LastSyncStatus
+			if p.PendingOnly {
+				courses := p.Rights.Courses[:0]
+				for _, c := range p.Rights.Courses {
+					if c.Decision == "unverified" {
+						courses = append(courses, c)
+					}
+				}
+				p.Rights.Courses = courses
+			}
 			if err != nil {
 				status = http.StatusInternalServerError
 			}

@@ -9,39 +9,110 @@
 
 {{define "revenue"}}
 {{$r := .Revenue}}
-<div class="report-head"><h1>积分与收益</h1>
-{{if $r.Total.Transactions}}<span class="badge {{if $r.Reconciled}}shared{{end}}">{{if $r.Reconciled}}余额已核对{{else}}待核对{{end}} · {{$r.Total.Transactions}} 笔流水</span>{{end}}
+<div class="report-head">
+  <h1>积分与收益</h1>
+  {{if $r.Total.Transactions}}<span class="badge {{if $r.Reconciled}}shared{{end}}">{{if $r.Reconciled}}账户余额已核对{{else}}账户余额待核对{{end}} · 所选期间 {{num $r.Total.Transactions}} 笔流水</span>{{end}}
 </div>
-{{if not $r.Total.Transactions}}
-<div class="card info">还没有积分流水。请先同步账户积分。</div>
-{{else}}
-<dl class="metrics revenue">
-<div><dt>{{.Latest.Period}} 奖励积分</dt><dd>{{points .Latest.Rewards}}</dd><small>月目标 {{num $r.GoalPoints}} · {{goal .Latest.Rewards $r.GoalPoints}}</small></div>
-<div><dt>累计奖励积分</dt><dd>{{points $r.Total.Rewards}}</dd><small>估算价值 US$ {{fixed $r.Total.EstimatedUSDCents}}</small></div>
-<div><dt>期末积分余额</dt><dd>{{points $r.Total.Closing}}</dd><small>已扣除续费、提现与其他消费</small></div>
-<div><dt>累计净到账</dt>{{range $r.Total.Cash}}<dd>{{.Currency}} {{fixed .Net}}</dd><small>支付手续费 {{.Currency}} {{fixed .Fees}}</small>{{else}}<dd>—</dd><small>尚无到账凭证</small>{{end}}</div>
-</dl>
-{{if not $r.Reconciled}}<p class="error">请核对期末余额、缺失月份和调整记录。待分类 {{ $r.Total.Unclassified }} 笔。{{range $r.MissingMonths}}缺少 {{.}} 流水。{{end}}</p>{{end}}
-<section class="card chart">
-<h2>每月奖励积分</h2>
-<div class="bars" aria-label="每月奖励积分柱状图">
-{{range $r.Months}}
-<a href="#m{{.Period}}" hx-boost="false" title="{{.Period}} · {{points .Rewards}} 积分" aria-label="{{.Period}} · {{points .Rewards}} 积分"><span style="height:{{height .Rewards $.Peak}}%"></span></a>
+<form class="card report text-sm text-slate-600" method="get" action="/revenue" aria-label="筛选收益月份">
+  <label class="flex min-w-[128px] flex-1 flex-col gap-1 sm:max-w-[200px]">开始月份
+    <input type="month" name="from" class="min-w-0 pl-3" value="{{$r.From}}" min="0001-01" max="9999-12" placeholder="YYYY-MM" pattern="[0-9]{4}-(0[1-9]|1[0-2])">
+  </label>
+  <label class="flex min-w-[128px] flex-1 flex-col gap-1 sm:max-w-[200px]">结束月份
+    <input type="month" name="to" class="min-w-0 pl-3" value="{{$r.To}}" min="0001-01" max="9999-12" placeholder="YYYY-MM" pattern="[0-9]{4}-(0[1-9]|1[0-2])">
+  </label>
+  <button type="submit">筛选</button>
+  <a class="link" href="/revenue">全部月份</a>
+  <span class="note sm:ml-auto">含起止月份 · 新加坡时间</span>
+</form>
+
+{{if $r.MissingMonths}}<p class="error" role="status">{{range $r.MissingMonths}}缺少 {{.}} 流水。{{end}}请核对这些月份是否有交易。</p>{{end}}
+{{if and $r.Total.Transactions (not $r.Reconciled)}}
+<p class="notice">账户流水尚未核对完成。请检查完整账本的期末余额、缺失月份及调整记录。所选期间待分类 {{$r.Total.Unclassified}} 笔。</p>
 {{end}}
-</div>
-<div class="axis"><span>{{(index $r.Months 0).Period}}</span><span>单月最高 {{points .Peak}} 积分</span><span>{{.Latest.Period}}</span></div>
+{{if not $r.Total.Transactions}}
+<div class="card info mb-5">{{if or $r.From $r.To}}所选期间没有积分流水。<a class="link" href="/revenue">查看全部月份</a>{{else}}还没有积分流水。请先同步账户积分。{{end}}</div>
+{{end}}
+
+{{if or $r.Total.Transactions $r.Total.Cash}}
+<dl class="metrics revenue">
+  <div><dt>奖励积分</dt>{{if $r.Total.Transactions}}<dd>{{points $r.Total.Rewards}}</dd><small>期末余额 {{points $r.Total.Closing}} 积分</small>{{else}}<dd>—</dd>{{end}}</div>
+  <div><dt>奖励估值 · USD</dt>{{if $r.Total.Transactions}}<dd>{{fixed $r.Total.EstimatedUSDCents}}</dd><small>每 {{num $r.PointsPerUSD}} 积分折算 1 美元</small>{{else}}<dd>—</dd>{{end}}</div>
+  <div><dt>已录入运营成本</dt>{{range $r.Expenses}}<dd>{{.Currency}} {{fixed .Expenses}}</dd>{{else}}<dd>—</dd><small>尚未录入成本</small>{{end}}</div>
+  <div><dt>实际净到账</dt>{{range $r.Receipts}}<dd>{{.Currency}} {{fixed .Net}}</dd><small>已扣手续费 {{.Currency}} {{fixed .Fees}}</small>{{else}}<dd>—</dd><small>尚无到账凭证</small>{{end}}</div>
+</dl>
+{{end}}
+
+{{if $r.Total.Transactions}}
+<section class="card chart">
+  <h2>每月奖励积分</h2>
+  <div class="bars" role="group" aria-label="每月奖励积分柱状图">
+    {{range $r.Months}}{{if .Transactions}}
+    <a href="#m{{.Period}}" hx-boost="false" title="{{.Period}} · {{points .Rewards}} 积分" aria-label="{{.Period}} · {{points .Rewards}} 积分"><span style="height:{{height .Rewards $r.Peak}}%"></span></a>
+    {{end}}{{end}}
+  </div>
+  <div class="axis">
+    <span>{{if ne $r.Earliest $r.Latest.Period}}{{$r.Earliest}} 起 · {{end}}单月最高 {{points $r.Peak}} 积分</span>
+    <span>{{$r.Latest.Period}} 奖励积分 {{points $r.Latest.Rewards}} · 月目标 {{num $r.GoalPoints}} · 达成 {{goal $r.Latest.Rewards $r.GoalPoints}}</span>
+  </div>
 </section>
-<section class="card report"><h2>年度汇总</h2>
-<div class="table-scroll"><table><thead><tr><th>年份</th><th>奖励积分</th><th>奖励估值 (USD)</th><th>会员续费积分</th><th>提现积分</th><th>期末余额</th></tr></thead>
-<tbody>{{range newest $r.Years}}<tr><td>{{.Period}}</td><td>{{points .Rewards}}</td><td>{{fixed .EstimatedUSDCents}}</td><td>{{points .Renewals}}</td><td>{{points .Redemptions}}</td><td>{{points .Closing}}</td></tr>{{end}}</tbody></table></div>
-<p>每 {{num $r.PointsPerUSD}} 积分按 1 美元估算。估值不等于实际到账。</p></section>
-{{if $r.Total.Cash}}<section class="card report"><h2>到账与运营成本</h2>
-<div class="table-scroll"><table><thead><tr><th>月份</th><th>币种</th><th>转账金额</th><th>手续费</th><th>净到账</th><th>已录入成本</th></tr></thead>
-<tbody>{{range newest $r.Months}}{{$m := .Period}}{{range .Cash}}<tr><td>{{$m}}</td><td>{{.Currency}}</td><td>{{fixed .Gross}}</td><td>{{fixed .Fees}}</td><td>{{fixed .Net}}</td><td>{{fixed .Expenses}}</td></tr>{{end}}{{end}}</tbody></table></div></section>{{end}}
-<section class="card report"><h2>每月积分明细</h2>
-<div class="table-scroll"><table><thead><tr><th>月份</th><th>期初</th><th>奖励</th><th>续费</th><th>提现</th><th>消费</th><th>退款</th><th>调整</th><th>期末</th></tr></thead>
-<tbody>{{range newest $r.Months}}<tr id="m{{.Period}}"><td>{{.Period}}</td><td>{{points .Opening}}</td><td>{{points .Rewards}}</td><td>{{points .Renewals}}</td><td>{{points .Redemptions}}</td><td>{{points .Charges}}</td><td>{{points .Refunds}}</td><td>{{points .Adjustments}}</td><td>{{points .Closing}}</td></tr>{{end}}</tbody></table></div></section>
-{{end}}{{end}}
+
+<section class="card report">
+  <h2 id="monthly-heading">每月积分明细</h2>
+  <div class="table-scroll" tabindex="0" role="region" aria-labelledby="monthly-heading">
+    <table aria-label="每月积分明细">
+      <thead><tr><th scope="col">月份</th><th scope="col">期初</th><th scope="col">奖励积分</th><th scope="col">续费积分</th><th scope="col">提现积分</th><th scope="col">消费</th><th scope="col">退款</th><th scope="col">调整</th><th scope="col">期末</th><th scope="col">奖励估值 (USD)</th></tr></thead>
+      <tbody>{{range newest $r.Months}}{{if .Transactions}}
+        <tr id="m{{.Period}}"><th scope="row">{{.Period}}</th><td>{{points .Opening}}</td><td>{{points .Rewards}}</td><td>{{points .Renewals}}</td><td>{{points .Redemptions}}</td><td>{{points .Charges}}</td><td>{{points .Refunds}}</td><td>{{points .Adjustments}}</td><td>{{points .Closing}}</td><td>{{fixed .EstimatedUSDCents}}</td></tr>
+      {{end}}{{end}}</tbody>
+    </table>
+  </div>
+  <p>积分扣款显示为负数。估值按奖励积分折算，实际到账以收款凭证为准。</p>
+</section>
+{{end}}
+
+{{if $r.Total.Cash}}
+<section class="card report">
+  <h2 id="cash-heading">到账与运营成本</h2>
+  <div class="table-scroll" tabindex="0" role="region" aria-labelledby="cash-heading">
+    <table aria-label="到账与运营成本">
+      <thead><tr><th scope="col">月份</th><th scope="col">币种</th><th scope="col">转账金额</th><th scope="col">手续费</th><th scope="col">净到账</th><th scope="col">运营成本</th></tr></thead>
+      <tbody>{{range newest $r.Months}}{{$m := .Period}}{{range .Cash}}
+        <tr><th scope="row">{{$m}}</th><td>{{.Currency}}</td>{{if .Gross}}<td>{{fixed .Gross}}</td><td>{{fixed .Fees}}</td><td>{{fixed .Net}}</td>{{else}}<td>—</td><td>—</td><td>—</td>{{end}}<td>{{if .Expenses}}{{fixed .Expenses}}{{else}}—{{end}}</td></tr>
+      {{end}}{{end}}</tbody>
+    </table>
+  </div>
+  <p>净到账为转账金额扣除手续费后的金额。运营成本单列，各币种分别统计。未录入的金额显示为「—」。</p>
+</section>
+{{end}}
+
+{{if $r.Total.Transactions}}
+<section class="card report">
+  <h2 id="observed-heading">账户每千次浏览奖励积分</h2>
+  <p id="observed-note">奖励入账可能滞后，月度观测比值仅供账户整体比较。无法据此推算单门课程的收益。</p>
+  <div class="table-scroll" tabindex="0" role="region" aria-labelledby="observed-heading">
+    <table aria-label="账户每千次浏览奖励积分" aria-describedby="observed-note">
+      <thead><tr><th scope="col">月份</th><th scope="col">奖励积分</th><th scope="col">已分享课时新增浏览</th><th scope="col">有效天数</th><th scope="col">每千次浏览积分（观测值）</th></tr></thead>
+      <tbody>{{range $r.Observations}}
+        <tr><th scope="row">{{.Period}}</th><td>{{if .Transactions}}{{points .Rewards}}{{else}}—{{end}}</td><td>{{num .Views}}</td><td>{{if .Days}}{{.CoveredDays}} / {{.Days}}{{else}}—{{end}}</td><td>{{if .Unavailable}}— <small>{{.Unavailable}}</small>{{else}}{{.PerThousand}}{{end}}</td></tr>
+      {{end}}</tbody>
+    </table>
+  </div>
+  <p>按同月奖励积分 ÷ 新增浏览量 × 1,000 计算。月末后需再次同步积分并核对账本。每日浏览记录完整且两项均为正数时，才显示观测值。</p>
+</section>
+
+<section class="card report">
+  <h2 id="annual-heading">年度汇总{{if or $r.From $r.To}} · 仅含所选月份{{end}}</h2>
+  <div class="table-scroll" tabindex="0" role="region" aria-labelledby="annual-heading">
+    <table aria-label="年度汇总">
+      <thead><tr><th scope="col">年份</th><th scope="col">奖励积分</th><th scope="col">奖励估值 (USD)</th><th scope="col">会员续费积分</th><th scope="col">提现积分</th><th scope="col">期末余额</th></tr></thead>
+      <tbody>{{range newest $r.Years}}{{if .Transactions}}
+        <tr><th scope="row">{{.Period}}</th><td>{{points .Rewards}}</td><td>{{fixed .EstimatedUSDCents}}</td><td>{{points .Renewals}}</td><td>{{points .Redemptions}}</td><td>{{points .Closing}}</td></tr>
+      {{end}}{{end}}</tbody>
+    </table>
+  </div>
+</section>
+{{end}}
+{{end}}
 
 {{define "trending"}}
 {{template "periods" .}}

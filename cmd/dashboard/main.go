@@ -12,6 +12,8 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"path"
+	"strings"
 	"syscall"
 	"time"
 
@@ -21,6 +23,10 @@ import (
 )
 
 func main() {
+	// The dashboard and its SQLite subprocesses have no need for sync credentials.
+	if err := os.Unsetenv("APIKey"); err != nil {
+		log.Fatal("cannot clear sync credential")
+	}
 	path := flag.String("db", ".lingq/analytics.sqlite", "existing local SQLite database")
 	port := flag.Int("port", 8765, "HTTP port")
 	address := flag.String("tailscale-ip", "", "optional local Tailscale IPv4 address")
@@ -34,22 +40,62 @@ func main() {
 	defer stop()
 	db, err := storage.OpenReadOnly(ctx, *path)
 	if err != nil {
-		log.Fatal(err)
+		log.Fatal("cannot open dashboard database; check permissions and schema version")
 	}
 	if err := serve(ctx, *port, *address, *peer, db); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func serve(ctx context.Context, port int, address, peer string, db *storage.Store) error {
-	local := dashboard.New(db, web.Handler(db))
-	endpoints := map[string]http.Handler{"127.0.0.1": local}
-	if address != "" || peer != "" {
-		remote, err := peerHandler(address, peer, port, local)
-		if err != nil {
-			return err
+func endpointsFor(port int, address, peer string, db *storage.Store) (map[string]http.Handler, error) {
+	router := dashboard.New(db, web.Handler(db))
+	app := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Prevent FileServer from resolving encoded dot segments outside /assets/.
+		// Also avoid directory listings and index redirects that echo the query.
+		if path.Clean(r.URL.Path) != r.URL.Path || r.URL.Path == "/assets" ||
+			(strings.HasPrefix(r.URL.Path, "/assets/") && strings.HasSuffix(r.URL.Path, "/index.html")) {
+			http.NotFound(w, r)
+			return
 		}
-		endpoints[address] = remote
+		router.ServeHTTP(w, r)
+	})
+	local := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		client, err := netip.ParseAddrPort(r.RemoteAddr)
+		if err != nil || !client.Addr().IsLoopback() ||
+			(!matchesHost(r.Host, "127.0.0.1", port) && !matchesHost(r.Host, "localhost", port)) {
+			http.Error(w, "access denied", http.StatusForbidden)
+			return
+		}
+		app.ServeHTTP(w, r)
+	})
+	endpoints := map[string]http.Handler{"127.0.0.1": protected(local)}
+	if address != "" || peer != "" {
+		remote, err := peerHandler(address, peer, port, app)
+		if err != nil {
+			return nil, err
+		}
+		endpoints[address] = protected(remote)
+	}
+	return endpoints, nil
+}
+
+func matchesHost(host, name string, port int) bool {
+	return (port == 80 && strings.EqualFold(host, name)) ||
+		strings.EqualFold(host, fmt.Sprintf("%s:%d", name, port))
+}
+
+// HTTP diagnostics can contain raw requests and panic values.
+type serverLog struct{}
+
+func (serverLog) Write(p []byte) (int, error) {
+	log.Print("dashboard HTTP server error")
+	return len(p), nil
+}
+
+func serve(ctx context.Context, port int, address, peer string, db *storage.Store) error {
+	endpoints, err := endpointsFor(port, address, peer, db)
+	if err != nil {
+		return err
 	}
 	done := make(chan error, len(endpoints))
 	for ip, handler := range endpoints {
@@ -59,7 +105,8 @@ func serve(ctx context.Context, port int, address, peer string, db *storage.Stor
 		}
 		log.Printf("Dashboard listening at http://%s", listener.Addr())
 		server := &http.Server{
-			Handler:           protected(handler),
+			Handler:           handler,
+			ErrorLog:          log.New(serverLog{}, "", 0),
 			ReadHeaderTimeout: 5 * time.Second,
 			WriteTimeout:      30 * time.Second,
 			IdleTimeout:       60 * time.Second,
@@ -79,7 +126,17 @@ func protected(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		if r.Header.Get("Sec-Fetch-Site") == "cross-site" && r.Header.Get("Sec-Fetch-Mode") != "navigate" {
+		w.Header().Set("Cache-Control", "no-store")
+		// Check the browser's origin before peerHandler rewrites the Host.
+		site := r.Header.Values("Sec-Fetch-Site")
+		origin := r.Header.Values("Origin")
+		// Allow opening a read-only dashboard link from another site. A
+		// subresource, API call or iframe cannot use this exception.
+		link := r.Method == http.MethodGet && r.Header.Get("Sec-Fetch-Mode") == "navigate" &&
+			r.Header.Get("Sec-Fetch-Dest") == "document" && !strings.HasPrefix(r.URL.Path, "/api") &&
+			!strings.HasPrefix(r.URL.Path, "/assets")
+		if len(site) > 1 || (len(site) == 1 && site[0] != "none" && site[0] != "same-origin" && !link) ||
+			len(origin) > 1 || (len(origin) == 1 && !strings.EqualFold(origin[0], "http://"+r.Host)) {
 			http.Error(w, "cross-site request denied", http.StatusForbidden)
 			return
 		}
@@ -96,10 +153,10 @@ func peerHandler(address, peer string, port int, local http.Handler) (http.Handl
 			return nil, errors.New("specify distinct Tailscale IPv4 addresses for -tailscale-ip and -peer")
 		}
 	}
-	host := fmt.Sprintf("%s:%d", address, port)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		client, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err != nil || (client != peer && client != address) || r.Host != host {
+		client, err := netip.ParseAddrPort(r.RemoteAddr)
+		ip := client.Addr().String()
+		if err != nil || (ip != peer && ip != address) || !matchesHost(r.Host, address, port) {
 			http.Error(w, "access denied", http.StatusForbidden)
 			return
 		}

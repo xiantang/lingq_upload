@@ -91,7 +91,12 @@ monthly report creation and catch-up, and disable without changing the real job.
 
 The [dashboard](../web/README.md) reads the same database and needs no LingQ
 credential. Install it after initializing the database. It runs at login and
-restarts automatically. The default listener is http://127.0.0.1:8765/.
+restarts automatically. By default it listens only on http://127.0.0.1:8765/.
+Any local process can read the dashboard. Use a trusted Mac. The dashboard
+clears inherited `APIKey` before opening SQLite. Keep the key in the sync
+environment only. Never put it in dashboard flags, URLs, search fields,
+browser storage or logs. The status command prints private overview data,
+so run it in a private terminal.
 
 ```sh
 go build -o "$dir/dashboard" ./cmd/dashboard
@@ -99,9 +104,12 @@ deploy/launchd/dashboard.sh install "$dir"
 deploy/launchd/dashboard.sh status
 ```
 
-To allow a single laptop on your private Tailscale network, enable Tailscale
-on both Macs and use the server and laptop Tailscale IPv4 addresses. Replace
-the example peer name with the laptop's device name.
+### Private access from the MacBook Air
+
+Sign in to Tailscale on both Macs. Verify both devices and their IPv4
+addresses in the tailnet, and restrict access to TCP port 8765 on the server
+to the MacBook Air in your tailnet policy. Run this on the server, replacing
+`my-laptop` with the MacBook Air's Tailscale device name.
 
 ```sh
 ts=/Applications/Tailscale.app/Contents/MacOS/Tailscale
@@ -109,13 +117,33 @@ TAILSCALE_IP=$("$ts" ip -4) TAILSCALE_PEER=$("$ts" ip -4 my-laptop) \
   deploy/launchd/dashboard.sh install "$dir"
 ```
 
-Open `http://SERVER_TAILSCALE_IP:8765/` using the numeric server address.
-This uses HTTP inside the tailnet. The additional listener binds only to that
-server address, checks the socket source IP and requires an exact Host match.
-Access is device-based. Anyone with access to either Mac can view the catalog.
-Do not use a public tunnel or forward this port. Both addresses must remain
-assigned to the intended devices. Reinstall if they change. The dual-listener
-service requires the Tailscale interface to be active at startup.
+On the MacBook Air, open `http://SERVER_TAILSCALE_IP:8765/` using the
+server's numeric address. The dashboard allows top-level navigation to
+read-only HTML pages and rejects cross-site API, asset and iframe requests
+when the browser provides Fetch Metadata headers.
+The service requires the Tailscale interface at startup. It uses HTTP
+inside the encrypted tailnet. Never forward the port or use a proxy or
+public tunnel.
 
-Reinstall without the two variables to return to loopback only. Disable just the
-dashboard with `deploy/launchd/dashboard.sh disable`. The snapshot job is separate.
+Tailscale authenticates devices and handles key expiry. The dashboard has
+no login, session cookie or independent expiry timer. It checks the socket
+source and Host on every request, including HTML, API and asset requests.
+The additional listener accepts only the configured peer and the server
+itself. Forwarded headers and cookies grant no access. Anyone using either
+trusted device can read private history. Only GET and HEAD are supported.
+The service exposes no local file download or state-changing endpoint.
+
+### Revoke access
+
+For a lost device, revoke it in Tailscale and run
+`deploy/launchd/dashboard.sh disable` on the server to close both listeners.
+To restore loopback access only, run
+
+```sh
+env -u TAILSCALE_IP -u TAILSCALE_PEER deploy/launchd/dashboard.sh install "$dir"
+```
+
+Verify the addresses and reinstall with the new pair before allowing a
+replacement device. The dashboard cannot detect reassignment of a trusted
+IP or erase previously viewed data. Disabling it leaves the snapshot job
+running.

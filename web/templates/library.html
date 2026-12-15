@@ -42,7 +42,7 @@
 
 {{define "pagination"}}
 <footer>
-<span>共 {{num .Total}} {{if eq .Section "/uploads"}}次上传{{else}}门课程{{end}}</span><div class="flex items-center gap-3">
+<span>共 {{num .Total}} {{if eq .Section "/uploads"}}次上传{{else if eq .Section "/lessons"}}节课{{else}}门课程{{end}}</span><div class="flex items-center gap-3">
 {{if gt .Page 1}}<a class="pager" href="{{.PageURL (prev .Page)}}">上一页</a>{{end}}第 {{.Page}} 页{{if more .}}<a class="pager" href="{{.PageURL (next .Page)}}">下一页</a>{{end}}
 </div></footer>
 {{end}}

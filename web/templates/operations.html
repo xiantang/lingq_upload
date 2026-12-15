@@ -1,0 +1,39 @@
+{{define "operations"}}
+{{$op := .Ops}}
+{{if not $op.ObservedAt}}<p class="notice">还没有完整快照。请先运行 <code>analytics sync</code>。</p>
+{{else}}
+{{if .Stale}}<p class="notice" role="status">完整快照已超过 36 小时，以下课程和浏览量可能已过期。</p>{{end}}
+{{if not $op.Courses}}<p class="notice">最近的完整快照中没有课程。</p>{{end}}
+<dl class="metrics ops-metrics">
+<div><dt><a href="/trending?days=1">单日新增浏览 →</a></dt><dd>{{num $op.DailyViews}}</dd><small>{{$op.ObservationDay}} · 已分享课时</small></div>
+<div><dt><a href="/revenue?from={{$op.RewardMonth}}&amp;to={{$op.RewardMonth}}">本月奖励积分 →</a></dt><dd>{{if $op.MonthlyRewards}}{{points $op.MonthlyRewards}}{{else}}—{{end}}</dd><small>{{$op.RewardMonth}} · {{if $op.MonthlyRewards}}账户合计{{else}}暂无积分流水{{end}}</small></div>
+<div><dt><a href="/trending?days=1&amp;scope=lessons">可对比课时 →</a></dt><dd>{{num $op.CoveredLessons}}<span> / {{num $op.SharedLessons}}</span></dd><small>{{if $op.HasBaseline}}连续两天都有可用计数{{else}}缺少前一天的完整快照{{end}}</small></div>
+<div><dt><a href="/reviews?status=pending">待核实版权 →</a></dt><dd>{{num $op.PendingReviews}}</dd><small>门课程 · 每门核对五项素材</small></div>
+</dl>
+{{if not $op.DailyViews}}<p class="note mb-5">单日新增浏览需要连续两天的完整快照、相同的已分享课时和未回退的浏览计数。资料不足时显示「—」。</p>{{end}}
+{{end}}
+<div class="ops-grid">
+<section class="card info"><h2>上传与审核</h2>
+<dl class="divide-y divide-slate-100">
+<div><dt><a class="link" href="/uploads?outcome=failed">上传失败</a></dt><dd><a href="/uploads?outcome=failed">{{num $op.FailedUploads}} 次 →</a></dd></div>
+<div><dt><a class="link" href="/uploads?outcome=uncertain">需在 LingQ 核对</a></dt><dd><a href="/uploads?outcome=uncertain">{{num $op.UncertainUploads}} 次 →</a></dd></div>
+{{if $op.ObservedAt}}<div><dt>待核实版权</dt><dd><a class="link" href="/reviews?status=pending">{{num $op.PendingReviews}} 门课程 →</a></dd></div>{{end}}
+</dl><p>上传按本地记录的尝试次数统计。同一门课程的多次尝试分别计数。</p></section>
+<section class="card info"><h2>学习表现</h2>
+<dl class="divide-y divide-slate-100">
+<div><dt>全部课时累计浏览</dt><dd><a href="/lessons">{{num $op.Views}} →</a></dd></div>
+<div><dt>已分享课时累计浏览</dt><dd><a href="/lessons?visibility=shared">{{num $op.SharedViews}} →</a></dd></div>
+</dl>
+<nav aria-label="分析报告" class="ops-links">
+<a href="/trending?days=7">课程排行</a><a href="/trending?days=7&amp;scope=lessons">课时排行</a><a href="/performance">来源对比</a><a href="/chapters">章节对比</a>
+</nav></section></div>
+{{if $op.ObservedAt}}
+<section class="card report mt-5"><h2>课程与课时</h2>
+<div class="table-scroll"><table aria-label="分享状态分布" class="ops-table">
+<thead><tr><th scope="col">类型</th><th scope="col">全部</th><th scope="col">已分享</th><th scope="col">私密</th><th scope="col">其他</th><th scope="col">未知</th></tr></thead>
+<tbody>
+<tr><th scope="row">课程</th><td><a href="/courses">{{num $op.Courses}}</a></td><td><a href="/courses?visibility=shared">{{num $op.SharedCourses}}</a></td><td><a href="/courses?visibility=private">{{num $op.PrivateCourses}}</a></td><td><a href="/courses?visibility=other">{{num $op.OtherCourses}}</a></td><td><a href="/courses?visibility=unknown">{{num $op.UnknownCourses}}</a></td></tr>
+<tr><th scope="row">课时</th><td><a href="/lessons">{{num $op.Lessons}}</a></td><td><a href="/lessons?visibility=shared">{{num $op.SharedLessons}}</a></td><td><a href="/lessons?visibility=private">{{num $op.PrivateLessons}}</a></td><td colspan="2"><a href="/lessons?visibility=other">{{num $op.OtherLessons}}（含未知）</a></td></tr>
+</tbody></table></div><p>按 LingQ ID 去重。点击数字查看明细。课程与课时的分享状态分别统计。</p></section>
+{{end}}
+{{end}}

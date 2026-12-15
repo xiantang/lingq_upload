@@ -64,6 +64,9 @@ func (p *page) loadLibrary(ctx context.Context, db *storage.Store, rawQuery stri
 }
 
 func (p page) ListPath() string {
+	if p.Section == "/lessons" {
+		return "/lessons"
+	}
 	if p.Section == "/uploads" {
 		return "/uploads"
 	}
