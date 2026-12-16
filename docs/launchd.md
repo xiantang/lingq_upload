@@ -153,21 +153,30 @@ export the same absolute `LINGQ_MEDIA_ROOT` used by the uploader before
 running either install command. The installer saves only the directory
 setting in the launch agent environment. Leave it unset to skip checks.
 
-### Private access from the MacBook Air
+### Private access from a laptop or phone
 
-Sign in to Tailscale on both Macs. Verify both devices and their IPv4
-addresses in the tailnet, and restrict access to TCP port 8765 on the server
-to the MacBook Air in your tailnet policy. Run this on the server, replacing
-`my-laptop` with the MacBook Air's Tailscale device name.
+Sign in to Tailscale on the server and each trusted device. Verify each
+device's name and IPv4 address in the tailnet. Restrict TCP port 8765 on the
+server to those devices in your tailnet policy.
+
+The installer passes `TAILSCALE_PEER` to `-peer`. Supply one Tailscale IPv4
+address or a comma-separated list of distinct addresses. Omit the server's
+address. Spaces, ranges and wildcards are invalid. For a laptop and phone,
+run this on the server using their verified device names.
 
 ```sh
 ts=/Applications/Tailscale.app/Contents/MacOS/Tailscale
-TAILSCALE_IP=$("$ts" ip -4) TAILSCALE_PEER=$("$ts" ip -4 my-laptop) \
+server=$("$ts" ip -4) &&
+laptop=$("$ts" ip -4 my-laptop) &&
+phone=$("$ts" ip -4 my-phone) &&
+TAILSCALE_IP="$server" TAILSCALE_PEER="$laptop,$phone" \
   deploy/launchd/dashboard.sh install "$dir"
 ```
 
-On the MacBook Air, open `http://SERVER_TAILSCALE_IP:8765/` using the
-server's numeric address. The dashboard allows top-level navigation to
+For laptop-only access, omit the phone lookup and use `TAILSCALE_PEER="$laptop"`.
+On each allowed device, connect to Tailscale and open
+`http://SERVER_TAILSCALE_IP:8765/` using the server's numeric address.
+The dashboard allows top-level navigation to
 read-only HTML pages and rejects cross-site API, asset and iframe requests
 when the browser provides Fetch Metadata headers.
 The service requires the Tailscale interface at startup. It uses HTTP
@@ -177,8 +186,8 @@ public tunnel.
 Tailscale authenticates devices and handles key expiry. The dashboard has
 no login, session cookie or independent expiry timer. It checks the socket
 source and Host on every request, including HTML, API and asset requests.
-The additional listener accepts only the configured peer and the server
-itself. Forwarded headers and cookies grant no access. Anyone using either
+The additional listener accepts only the configured peers and the server
+itself. Forwarded headers and cookies grant no access. Anyone using a
 trusted device can read private history. Only GET and HEAD are supported.
 The service exposes no local file download or state-changing endpoint.
 
@@ -192,7 +201,8 @@ To restore loopback access only, run
 env -u TAILSCALE_IP -u TAILSCALE_PEER deploy/launchd/dashboard.sh install "$dir"
 ```
 
-Verify the addresses and reinstall with the new pair before allowing a
-replacement device. The dashboard cannot detect reassignment of a trusted
+To keep access for other devices, reinstall with only their verified
+addresses in `TAILSCALE_PEER`. Verify any replacement device before adding it.
+The dashboard cannot detect reassignment of a trusted
 IP or erase previously viewed data. Disabling it leaves the snapshot job
 running.

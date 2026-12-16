@@ -44,7 +44,7 @@ to enable local EPUB, cover and audio checks.
 On `/reviews`, select **证据与审核历史** to view [asset evidence and decisions](../docs/rights.md#inspect-evidence-and-decisions)
 at `/reviews/{id}`. The read-only page shows attribution, territories,
 reviewers and unresolved requirements. Anyone with dashboard access,
-including the configured Tailscale peer, can see these details. The list
+including all configured Tailscale peers, can see these details. The list
 and JSON API omit private evidence. Opening the page never starts an upload.
 
 Use **LingQ 课程** to open a course on LingQ

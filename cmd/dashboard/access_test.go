@@ -19,6 +19,7 @@ const (
 	loopback = "127.0.0.1"
 	serverIP = "100.80.1.2"
 	laptopIP = "100.81.2.3"
+	phoneIP  = "100.83.4.5"
 )
 
 func dashboardRequest(method, host, client, target string) *http.Request {
@@ -90,6 +91,60 @@ func TestListenerTrust(t *testing.T) {
 		r := dashboardRequest("GET", loopback, loopback, "/")
 		r.Host = host
 		checkResponse(t, local[loopback], r, 403)
+	}
+}
+
+func TestDashboardDevices(t *testing.T) {
+	db, err := storage.Open(context.Background(), filepath.Join(t.TempDir(), "devices.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	both, err := endpointsFor(8765, serverIP, laptopIP+","+phoneIP, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revoked, err := endpointsFor(8765, serverIP, laptopIP, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		handler http.Handler
+		client  string
+		want    int
+	}{
+		{"laptop", both[serverIP], laptopIP, 200},
+		{"phone", both[serverIP], phoneIP, 200},
+		{"unlisted", both[serverIP], phoneIP + "0", 403},
+		{"revoked phone", revoked[serverIP], phoneIP, 403},
+		{"remaining laptop", revoked[serverIP], laptopIP, 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, target := range []string{"/", "/api/overview", "/assets/dashboard.js"} {
+				r := dashboardRequest("GET", serverIP, tc.client, target)
+				r.Header.Set("X-Forwarded-For", laptopIP)
+				r.Header.Set("Forwarded", "for="+laptopIP)
+				if target == "/" {
+					r.Header.Set("Sec-Fetch-Site", "cross-site")
+					r.Header.Set("Sec-Fetch-Mode", "navigate")
+					r.Header.Set("Sec-Fetch-Dest", "document")
+				}
+				checkResponse(t, tc.handler, r, tc.want)
+			}
+		})
+	}
+	checkResponse(t, both[serverIP], dashboardRequest("GET", "localhost", phoneIP, "/"), 403)
+}
+
+func TestRejectInvalidPeerLists(t *testing.T) {
+	for _, peers := range []string{
+		"," + laptopIP, laptopIP + ",", laptopIP + ",," + phoneIP, laptopIP + ", " + phoneIP,
+		laptopIP + "," + laptopIP, laptopIP + "," + serverIP, laptopIP + ",100.64.0.0/10",
+		laptopIP + ",192.168.1.1", laptopIP + ",*", "invalid," + laptopIP,
+	} {
+		if _, err := endpointsFor(8765, serverIP, peers, nil); err == nil {
+			t.Errorf("accepted invalid peer list %q", peers)
+		}
 	}
 }
 

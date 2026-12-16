@@ -1,4 +1,4 @@
-// Command dashboard serves the read-only catalog locally and optionally to one Tailscale peer.
+// Command dashboard serves the read-only catalog locally and to configured Tailscale devices.
 package main
 
 import (
@@ -30,7 +30,7 @@ func main() {
 	path := flag.String("db", ".lingq/analytics.sqlite", "existing local SQLite database")
 	port := flag.Int("port", 8765, "HTTP port")
 	address := flag.String("tailscale-ip", "", "optional local Tailscale IPv4 address")
-	peer := flag.String("peer", "", "single allowed remote Tailscale IPv4 address")
+	peers := flag.String("peer", "", "comma-separated Tailscale IPv4 addresses of allowed devices")
 	flag.Parse()
 	if flag.NArg() != 0 || *port < 1 || *port > 65535 {
 		flag.Usage()
@@ -42,12 +42,12 @@ func main() {
 	if err != nil {
 		log.Fatal("cannot open dashboard database; check permissions and schema version")
 	}
-	if err := serve(ctx, *port, *address, *peer, db); err != nil {
+	if err := serve(ctx, *port, *address, *peers, db); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func endpointsFor(port int, address, peer string, db *storage.Store) (map[string]http.Handler, error) {
+func endpointsFor(port int, address, peers string, db *storage.Store) (map[string]http.Handler, error) {
 	router := dashboard.New(db, web.Handler(db))
 	app := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Prevent FileServer from resolving encoded dot segments outside /assets/.
@@ -69,8 +69,8 @@ func endpointsFor(port int, address, peer string, db *storage.Store) (map[string
 		app.ServeHTTP(w, r)
 	})
 	endpoints := map[string]http.Handler{"127.0.0.1": protected(local)}
-	if address != "" || peer != "" {
-		remote, err := peerHandler(address, peer, port, app)
+	if address != "" || peers != "" {
+		remote, err := peerHandler(address, peers, port, app)
 		if err != nil {
 			return nil, err
 		}
@@ -92,8 +92,8 @@ func (serverLog) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func serve(ctx context.Context, port int, address, peer string, db *storage.Store) error {
-	endpoints, err := endpointsFor(port, address, peer, db)
+func serve(ctx context.Context, port int, address, peers string, db *storage.Store) error {
+	endpoints, err := endpointsFor(port, address, peers, db)
 	if err != nil {
 		return err
 	}
@@ -145,18 +145,23 @@ func protected(next http.Handler) http.Handler {
 }
 
 // peerHandler checks the socket peer, never client-supplied forwarding headers.
-func peerHandler(address, peer string, port int, local http.Handler) (http.Handler, error) {
+func peerHandler(address, peers string, port int, local http.Handler) (http.Handler, error) {
 	tailnet := netip.MustParsePrefix("100.64.0.0/10")
-	for _, ip := range []string{address, peer} {
+	server, err := netip.ParseAddr(address)
+	if err != nil || !tailnet.Contains(server) {
+		return nil, errors.New("specify a single Tailscale IPv4 address for -tailscale-ip")
+	}
+	allowed := map[netip.Addr]bool{server: true}
+	for _, ip := range strings.Split(peers, ",") {
 		addr, err := netip.ParseAddr(ip)
-		if err != nil || !tailnet.Contains(addr) || address == peer {
-			return nil, errors.New("specify distinct Tailscale IPv4 addresses for -tailscale-ip and -peer")
+		if err != nil || !tailnet.Contains(addr) || allowed[addr] {
+			return nil, errors.New("specify distinct remote Tailscale IPv4 addresses for -peer, separated by commas")
 		}
+		allowed[addr] = true
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		client, err := netip.ParseAddrPort(r.RemoteAddr)
-		ip := client.Addr().String()
-		if err != nil || (ip != peer && ip != address) || !matchesHost(r.Host, address, port) {
+		if err != nil || !allowed[client.Addr()] || !matchesHost(r.Host, address, port) {
 			http.Error(w, "access denied", http.StatusForbidden)
 			return
 		}
