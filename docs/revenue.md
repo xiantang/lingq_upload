@@ -9,7 +9,7 @@ configuration outside version control. Use synthetic data in CI.
 Open **积分收益** on the [local dashboard](../web/README.md). The dashboard
 serves the same English account as the latest complete catalog. Financial
 data is available to local users and, if enabled, the explicitly allowed
-Tailscale peer. There is no separate user login. Only enable remote access
+Tailscale devices. There is no separate user login. Only enable remote access
 on devices whose users may read the ledger.
 
 Use the month fields or open `/revenue?from=2025-12&to=2026-02`. Both

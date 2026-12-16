@@ -187,6 +187,10 @@ dashboard_install once
 [[ $(plutil -extract ProgramArguments.4 raw "$plist") == "$TAILSCALE_IP" ]]
 [[ $(plutil -extract ProgramArguments.5 raw "$plist") == -peer ]]
 [[ $(plutil -extract ProgramArguments.6 raw "$plist") == "$TAILSCALE_PEER" ]]
+# Preserve the device list as a single argument across a service replacement.
+export TAILSCALE_PEER=100.64.0.2,100.64.0.3
+dashboard_install 0
+[[ $(plutil -extract ProgramArguments.6 raw "$plist") == "$TAILSCALE_PEER" ]]
 if dashboard_install 5; then exit 1; else [[ $? == 5 ]]; fi
 [[ ! -e $HOME/loaded && $(wc -l < "$HOME/attempts") -eq 3 && $(wc -l < "$HOME/delays") -eq 2 ]]
 # A new install and unrelated errors both fail immediately.
