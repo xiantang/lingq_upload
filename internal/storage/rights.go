@@ -36,15 +36,17 @@ type RightsReport struct {
 
 // RightsCourse combines catalog metadata and the decisions for all five assets.
 type RightsCourse struct {
-	ID             int64         `json:"id"`
-	Scope          string        `json:"scope"`
-	Title          string        `json:"title"`
-	Visibility     string        `json:"visibility"`
-	SharedLessons  int           `json:"shared_lessons"`
-	ReviewedAssets int           `json:"reviewed_assets"`
-	Decision       string        `json:"decision"`
-	Remediation    string        `json:"remediation"`
-	Assets         []RightsAsset `json:"assets"`
+	ID                int64         `json:"id"`
+	Scope             string        `json:"scope"`
+	Title             string        `json:"title"`
+	Visibility        string        `json:"visibility"`
+	SharedLessons     int           `json:"shared_lessons"`
+	ReviewedAssets    int           `json:"reviewed_assets"`
+	Decision          string        `json:"decision"`
+	Remediation       string        `json:"remediation"`
+	Assets            []RightsAsset `json:"assets"`
+	territoryMismatch bool
+	rawScope          string
 }
 
 // RightsAsset contains private evidence for one version of one course asset.
@@ -52,11 +54,14 @@ type RightsAsset struct {
 	Asset       string   `json:"asset"`
 	Source      string   `json:"source"`
 	Evidence    string   `json:"evidence"`
+	Attribution string   `json:"attribution,omitempty"`
 	Territories []string `json:"territories"`
 	Decision    string   `json:"decision"`
 	Reviewer    string   `json:"reviewer"`
 	ReviewDate  string   `json:"review_date"`
 	Revision    string   `json:"revision,omitempty"`
+	Stale       bool     `json:"-"`
+	Missing     []string `json:"-"`
 }
 
 var rightsAssets = []string{"text", "edition", "translation", "audio", "cover"}
@@ -65,25 +70,39 @@ const rightsCatalog = `,
 shared AS (
     SELECT course_id, count(*) AS shared_lessons FROM current_lessons
     WHERE visibility='shared' GROUP BY course_id
-), eligible AS (
+), reviewable AS (
     SELECT account_id, run_id, course_id, title, visibility, remote_date, coalesce(shared_lessons,0) AS shared_lessons
     FROM current_courses LEFT JOIN shared USING(course_id)
+), eligible AS (
+    SELECT * FROM reviewable
     WHERE visibility='shared' OR shared_lessons>0
 )`
 
 // The ordered JSON inventory is a string here, then replaced by its hash.
-// Include private lessons too, but exclude changing popularity counters.
-const rightsInventory = `(SELECT json_group_array(json_object(
-        'id', course_id, 'title', title, 'visibility', visibility, 'shared_lessons', shared_lessons,
-        'scope', json_array(account_id,course_id,title,visibility,remote_date,(
+// Include private lessons and recorded fingerprints, excluding popularity
+// counters and file paths. The empty suffix preserves pre-history scopes.
+const rightsScope = `json_array(c.account_id,c.course_id,c.title,c.visibility,c.remote_date,(
             SELECT json_group_array(json_array(lesson_id,title,visibility,remote_date,duration_seconds,chapter_position))
             FROM (SELECT * FROM lesson_observations l
                   WHERE l.account_id=c.account_id AND l.run_id=c.run_id AND l.course_id=c.course_id
                   ORDER BY lesson_id)
-        )) || '',
+        )) || (
+            SELECT CASE WHEN count(*)=0 THEN '' ELSE json_group_array(json_array(attempt_id,position,kind,sha256)) END
+            FROM (SELECT attempt_id,position,kind,sha256
+                  FROM upload_attempts u JOIN upload_materials USING(account_id,attempt_id)
+                  WHERE u.account_id=c.account_id AND u.course_id=c.course_id AND u.language='en'
+                  ORDER BY attempt_id,position,kind)
+        )`
+
+const rightsCourseJSON = `json_object(
+        'id', course_id, 'title', title, 'visibility', visibility, 'shared_lessons', shared_lessons,
+        'scope', ` + rightsScope + `,
         'assets', (SELECT json_group_array(json(review)) FROM rights_reviews r
                    WHERE r.account_id=c.account_id AND r.course_id=c.course_id)
-    )) FROM (SELECT * FROM eligible ORDER BY title,course_id) c)`
+    )`
+
+const rightsInventory = `(SELECT json_group_array(` + rightsCourseJSON + `)
+    FROM (SELECT * FROM eligible ORDER BY title,course_id) c)`
 
 // Rights reports review coverage. Neither a source name nor visibility confers clearance.
 func (db *Store) Rights(ctx context.Context) (RightsReport, error) {
@@ -117,7 +136,6 @@ SELECT json_object(`+syncFields+`,
 func (report *RightsReport) summarize() error {
 	for i := range report.Courses {
 		c := &report.Courses[i]
-		c.Scope = fmt.Sprintf("%x", sha256.Sum256([]byte(c.Scope)))
 		if err := c.summarize(); err != nil {
 			return fmt.Errorf("course %d: %w", c.ID, err)
 		}
@@ -183,14 +201,15 @@ func (a *RightsAsset) validate() error {
 	default:
 		return errors.New("unknown rights decision")
 	}
-	if strings.TrimSpace(a.Source) == "" || strings.TrimSpace(a.Evidence) == "" ||
-		strings.TrimSpace(a.Reviewer) == "" || a.ReviewDate == "" || len(a.Territories) == 0 {
+	if len(a.missingFields()) > 0 {
 		return errors.New("review requires source, evidence, territories, reviewer and review_date")
 	}
 	return nil
 }
 
 func (c *RightsCourse) summarize() error {
+	c.rawScope = c.Scope
+	c.Scope = fmt.Sprintf("%x", sha256.Sum256([]byte(c.Scope)))
 	saved := make(map[string]RightsAsset)
 	stale := false
 	for _, a := range c.Assets {
@@ -204,6 +223,7 @@ func (c *RightsCourse) summarize() error {
 			}
 			if a.Revision != expected {
 				a.Decision = "unverified"
+				a.Stale = true
 				stale = true
 			}
 		}
@@ -211,7 +231,7 @@ func (c *RightsCourse) summarize() error {
 	}
 	c.Assets = nil
 	var territories []string
-	var restricted, mismatch bool
+	var restricted bool
 	for _, name := range rightsAssets {
 		a, found := saved[name]
 		if !found {
@@ -226,7 +246,7 @@ func (c *RightsCourse) summarize() error {
 		if territories == nil {
 			territories = a.Territories
 		}
-		mismatch = mismatch || !slices.Equal(territories, a.Territories)
+		c.territoryMismatch = c.territoryMismatch || !slices.Equal(territories, a.Territories)
 	}
 	switch {
 	case restricted:
@@ -235,7 +255,7 @@ func (c *RightsCourse) summarize() error {
 		c.Decision, c.Remediation = "unverified", "Pause sharing and review permissions against the current catalog."
 	case c.ReviewedAssets < len(c.Assets):
 		c.Decision, c.Remediation = "unverified", "Pause sharing and verify missing permissions."
-	case mismatch:
+	case c.territoryMismatch:
 		c.Decision, c.Remediation = "unverified", "Pause sharing and reconcile the distribution territories."
 	default:
 		c.Decision, c.Remediation = "cleared", "Retain evidence and review again if assets or territories change."
@@ -257,12 +277,14 @@ func (db *Store) ImportRights(ctx context.Context, data []byte) error {
 	if err != nil {
 		return err
 	}
-	scopes := make(map[int64]string, len(current.Courses))
-	for _, c := range current.Courses {
-		scopes[c.ID] = c.Scope
+	inventory := make(map[int64]*RightsCourse, len(current.Courses))
+	for i := range current.Courses {
+		c := &current.Courses[i]
+		inventory[c.ID] = c
 	}
 	type edit struct {
 		CourseID int64       `json:"course_id"`
+		Scope    string      `json:"scope"`
 		Previous string      `json:"previous"`
 		Review   RightsAsset `json:"review"`
 	}
@@ -273,7 +295,8 @@ func (db *Store) ImportRights(ctx context.Context, data []byte) error {
 			return errors.New("each course needs a unique positive ID and assets")
 		}
 		seen[c.ID] = true
-		if c.Scope != "" && c.Scope != scopes[c.ID] {
+		entry := inventory[c.ID]
+		if entry == nil || (c.Scope != "" && c.Scope != entry.Scope) {
 			return fmt.Errorf("course %d: stale scope, export the current inventory", c.ID)
 		}
 		assets := make(map[string]bool)
@@ -293,7 +316,7 @@ func (db *Store) ImportRights(ctx context.Context, data []byte) error {
 			if err != nil {
 				return err
 			}
-			edits = append(edits, edit{c.ID, previous, a})
+			edits = append(edits, edit{c.ID, entry.rawScope, previous, a})
 		}
 	}
 	payload, err := json.Marshal(edits)
@@ -309,6 +332,7 @@ INSERT INTO rights_reviews(account_id, course_id, asset, review)
 SELECT c.account_id,c.course_id,j.value->>'$.review.asset',j.value->'$.review'
 FROM json_each(CAST(X'%x' AS TEXT)) j
 JOIN eligible c ON c.account_id=%d AND c.run_id=CAST(X'%x' AS TEXT) AND c.course_id=j.value->>'$.course_id'
+               AND (` + rightsScope + `)=j.value->>'$.scope'
 LEFT JOIN rights_reviews r ON r.account_id=c.account_id AND r.course_id=c.course_id
                          AND r.asset=j.value->>'$.review.asset'
 WHERE (r.asset IS NULL AND j.value->>'$.previous'='')

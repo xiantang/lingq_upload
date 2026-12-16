@@ -114,7 +114,11 @@ func TestDashboard(t *testing.T) {
 		visibility,started_at,finished_at,outcome,lesson_ids,error_code) VALUES
 		(1,'attempt-1','en',1,'Demo <script>','Press','private','2024-01-01T11:00:00Z','2024-01-01T11:03:00Z','succeeded','[102]',NULL),
 		(1,'attempt-2','en',1,'Demo <script>','Press','private','2024-02-01T10:00:00Z','2024-02-01T10:03:00Z','uncertain','[]','transport'),
-		(1,'attempt-3','en',NULL,'Unlinked','Press','private','2024-02-01T17:00:00Z','2024-02-01T17:01:00Z','failed','[]','rejected');`
+		(1,'attempt-3','en',NULL,'Unlinked','Press','private','2024-02-01T17:00:00Z','2024-02-01T17:01:00Z','failed','[]','rejected');
+		INSERT INTO upload_chapters(account_id,attempt_id,position,heading,lesson_id,alignment,audio_state,timestamp_state)
+		VALUES(1,'attempt-1',1,'Demo Chapter',102,'ordered','confirmed','requested');
+		INSERT INTO upload_materials(account_id,attempt_id,position,kind,filename,sha256)
+		VALUES(1,'attempt-1',1,'audio','demo.mp3',lower(hex(zeroblob(32))));`
 	if out, err := exec.Command("sqlite3", "-init", os.DevNull, dbPath, attempts).CombinedOutput(); err != nil {
 		t.Fatalf("insert upload fixtures: %v %s", err, out)
 	}

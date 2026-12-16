@@ -1,0 +1,33 @@
+{{define "jobs"}}
+<div class="report-head">
+<h1>{{.Heading}}</h1>
+<span class="note">时间按各任务的计划时区显示</span>
+</div>
+<div class="card">
+<div class="table-scroll" role="region" aria-label="任务运行情况" tabindex="0">
+<table class="ops-table" aria-label="定时任务">
+<thead><tr>
+<th scope="col">任务 / 时区</th><th scope="col">最近结果</th>
+<th scope="col">上次运行</th><th scope="col">耗时</th>
+<th scope="col">下次运行</th><th scope="col">最近成功</th>
+</tr></thead>
+<tbody>
+{{range .Jobs}}
+<tr>
+<th scope="row"><span class="text-sm font-semibold">{{or .Name "未知任务"}}</span>
+<small>{{.Schedule}}{{with .Timezone}} · {{.}}{{end}}</small></th>
+<td><span class="result {{.Class}}">{{.Result}}</span>
+{{with .Failure}}<small class="result failed">{{.}}</small>{{end}}
+{{if .Missed}}<small class="result uncertain">已错过计划运行</small>{{end}}
+{{if .Stale}}<small class="result uncertain">{{if .InputAt}}输入数据已过期{{else}}缺少输入数据{{end}}</small>{{end}}</td>
+<td>{{or .LastRun "—"}}{{with .FinishedAt}}<small>结束于 {{.}}</small>{{end}}</td>
+<td>{{.Duration}}</td>
+<td>{{or .NextRun "—"}}</td>
+<td>{{or .LastSuccess "—"}}{{with .InputAt}}<small>输入数据 · {{.}}</small>{{end}}</td>
+</tr>
+{{else}}<tr><td colspan="6">暂无任务记录</td></tr>{{end}}
+</tbody>
+</table>
+</div>
+</div>
+{{end}}

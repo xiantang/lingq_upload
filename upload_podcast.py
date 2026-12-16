@@ -34,6 +34,9 @@ def processing_without_transcript(mp3, collection_id, *, attempt=None, audio=Non
         with io.BytesIO() as chunk:
             audio[start : start + chunk_length].export(chunk, format="mp3")
             chunk.seek(0)
+            if attempt is not None:
+                attempt.chapter(index + 1)
+                attempt.material(index + 1, "audio", content=chunk.getbuffer())
             body = MultipartEncoder([
                 ("language", "en"),
                 ("collection", str(collection_id)),
@@ -45,7 +48,7 @@ def processing_without_transcript(mp3, collection_id, *, attempt=None, audio=Non
             ])
             post_create(
                 "https://www.lingq.com/api/v3/en/lessons/import/",
-                attempt=attempt,
+                attempt=attempt, position=index + 1, includes_audio=True,
                 data=body,
                 headers={"Authorization": key, "Content-Type": body.content_type},
             )

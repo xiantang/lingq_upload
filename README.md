@@ -15,6 +15,9 @@ The dashboard includes [point reconciliation](docs/revenue.md), [course and less
 and [rights review coverage](docs/rights.md). The catalog and ledger use separate read-only syncs.
 Search the library by author, title or LingQ ID. Enable [private upload history](docs/upload-history.md)
 to see new upload attempts, including failures that never received a LingQ ID.
+Inspect chapter and audio pairs on each course, view read-only rights evidence
+and decision history under `/reviews`, and [monitor scheduled jobs](docs/launchd.md#monitor-jobs)
+under `/jobs`. Anyone with dashboard access can read the evidence details.
 
 ## Local analytics storage
 
@@ -77,7 +80,14 @@ status="private"
 
 # Optional. Point this at the initialized dashboard database to log new attempts.
 # LINGQ_ANALYTICS_DB="/path/to/analytics.sqlite"
+
+# Optional with history. Record relative file references for inspection.
+# LINGQ_MEDIA_ROOT="/absolute/path/to/downloads"
 ```
+
+The dashboard reads its environment separately from the uploaders' `.env`.
+To check file presence, [configure the same media directory](docs/upload-history.md#inspect-course-materials)
+for both processes.
 
 All Python uploaders default to `private`. Remove any old `status="shared"`
 setting from your environment or change it to `status="private"`. Empty or

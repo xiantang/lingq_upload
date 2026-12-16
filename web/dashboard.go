@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +33,9 @@ type overview struct {
 type page struct {
 	analysis
 	lessonList
+	inspection
+	jobView
+	rightsDetailView
 	Ops                storage.OperationsReport
 	Stale, PendingOnly bool
 	Section, Heading   string
@@ -125,6 +129,8 @@ func Handler(db *storage.Store) http.Handler {
 		switch p.Section {
 		case "/", "/courses", "/uploads":
 			status = p.loadLibrary(ctx, db, r.URL.RawQuery)
+		case "/jobs":
+			status = p.loadJobs(ctx, db, r.URL.RawQuery, time.Now())
 		case "/lessons":
 			status = p.loadLessons(ctx, db, r.URL.RawQuery)
 		case "/revenue", "/trending", "/performance", "/chapters":
@@ -156,17 +162,22 @@ func Handler(db *storage.Store) http.Handler {
 				status = http.StatusInternalServerError
 			}
 		default:
+			if id, ok := strings.CutPrefix(p.Section, "/reviews/"); ok {
+				status = p.loadRightsDetail(ctx, db, id, r.URL.RawQuery)
+				break
+			}
 			id, err := strconv.ParseInt(strings.TrimPrefix(p.Section, "/courses/"), 10, 64)
 			if !strings.HasPrefix(p.Section, "/courses/") || err != nil || id < 1 {
 				http.NotFound(w, r)
 				return
 			}
-			raw, err := db.DashboardCourse(ctx, id)
+			raw, err := db.CourseInspection(ctx, id)
 			if err == nil && raw == "" {
 				status = http.StatusNotFound
 			} else if !decode(raw, err, &p) {
 				status = http.StatusInternalServerError
 			}
+			p.inspect(os.Getenv("LINGQ_MEDIA_ROOT"))
 			p.Heading = p.Course.Title
 		}
 		if status != http.StatusOK {

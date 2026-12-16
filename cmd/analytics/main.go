@@ -22,6 +22,9 @@ func main() {
 	defer stop()
 	if err := run(ctx, os.Args[1:]); err != nil && !errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(os.Stderr, err)
+		if errors.Is(err, context.DeadlineExceeded) || os.IsTimeout(err) {
+			os.Exit(124)
+		}
 		os.Exit(1)
 	}
 }

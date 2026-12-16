@@ -5,6 +5,27 @@ at least one Shared lesson in the [latest complete English catalog](analytics.md
 A private course with a Shared lesson still needs review. Courses missing from
 that snapshot are outside the report. Older reviews remain in the database.
 
+## Inspect evidence and decisions
+
+On the [private dashboard](../web/README.md), open **版权审核** and follow
+**证据与审核历史** for a course. The detail page at `/reviews/{id}` shows
+the five assets, source and evidence references, attribution, territories,
+reviewer, missing requirements and earlier decisions. The course library
+also links to this page for courses that have since become private.
+
+The page is read-only. Update the local register using the commands below.
+Reviewing a course never approves publication or starts an upload. The course
+list and dashboard API omit private evidence. Anyone with dashboard access
+can read the detail page, including users on an authorized remote device.
+Use short references to evidence kept privately. Keep credentials, signed
+URLs, file paths and personal contact details out of the register.
+
+History is append-only. Each changed asset adds a record with its import
+time, displayed in Singapore time. Replaying the same review adds no record.
+The supplied review date remains separate. For reviews saved before history
+tracking, the migration preserves the last known decision for each asset
+and leaves the import time unknown. It cannot recover overwritten decisions.
+
 ## Export and edit locally
 
 Keep the database, exports, evidence and backups private. From the repository
@@ -53,6 +74,9 @@ Each of those three decisions requires a specific `source`, private `evidence`
 such as a reference to the permission record, a nonempty `territories` list
 such as `["SG", "US"]`, a `reviewer` and a `review_date` in `YYYY-MM-DD` format.
 Use consistent territory names and include every intended distribution region.
+Use the optional `attribution` field for the credit line or attribution terms.
+A blank field means no attribution has been recorded. Check the source terms
+before clearing the asset. Changing the credit line creates a new revision.
 
 ## Apply and check
 
@@ -74,11 +98,16 @@ leave LingQ visibility unchanged.
 
 The course scope covers the account and course IDs, title, visibility, remote
 date and every lesson's ID, title, visibility, remote date, audio duration and
-chapter position. View changes and the order of rows in a snapshot have no
-effect. A change in scope returns earlier reviews to `unverified` and retains
+chapter position. Where available, the scope also covers recorded SHA-256
+fingerprints of EPUB, text, audio and cover files, keyed by upload attempt,
+position and material type. Adding another linked attempt with fingerprints
+also changes the scope. View counts, filenames and the order of rows in a
+snapshot have no effect. Courses without recorded fingerprints retain their
+existing scope. A change in scope returns earlier reviews to `unverified` and retains
 their evidence for inspection. Reviews made before scope tracking also need
 rechecking. Export again and explicitly review each affected asset.
 
-The register cannot validate the evidence or detect a replacement file that
-leaves all tracked metadata unchanged. Revisit permissions when materials or
+The register does not verify evidence or reread files during review. It
+cannot detect replacements that leave the recorded fingerprints and catalog
+metadata unchanged. Revisit permissions when materials or
 license terms change, even if the report still shows a cleared course.

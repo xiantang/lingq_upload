@@ -5,7 +5,7 @@ from pathlib import Path
 from requests_toolbelt.multipart.encoder import MultipartEncoder
 
 from upload_book import create_collections
-from upload_history import post_create, upload_attempt
+from upload_history import post_create, upload_attempt, upload_media
 from upload_policy import upload_status
 
 
@@ -27,13 +27,17 @@ def upload(name):
 
 
 def _upload_chapters(chapters, data, status, attempt):
+    if attempt is not None:
+        for position, mp3 in enumerate(chapters, 1):
+            attempt.chapter(position)
+            attempt.material(position, "audio", path=mp3)
     collection_id = create_collections(
         data["title"], data["detail"], [], data["level"], "https://www.eligradedreaders.com",
         attempt=attempt,
     )
 
-    for mp3 in chapters:
-        with open(mp3, "rb") as audio:
+    for position, mp3 in enumerate(chapters, 1):
+        with upload_media(attempt, position, "audio", mp3) as audio:
             body = MultipartEncoder([
                 ("language", "en"),
                 ("collection", str(collection_id)),
@@ -45,7 +49,7 @@ def _upload_chapters(chapters, data, status, attempt):
             ])
             post_create(
                 "https://www.lingq.com/api/v3/en/lessons/import/",
-                attempt=attempt,
+                attempt=attempt, position=position, includes_audio=True,
                 data=body,
                 headers={"Authorization": os.getenv("APIKey"), "Content-Type": body.content_type},
             )

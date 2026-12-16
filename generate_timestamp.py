@@ -4,7 +4,7 @@ import os
 import requests
 from dotenv import load_dotenv
 
-from upload_history import checked_request, response_json
+from upload_history import _UploadError, checked_request, response_json
 from upload_policy import UploadValidationError, upload_status
 
 logger = logging.getLogger(__name__)
@@ -14,14 +14,23 @@ key = os.getenv("APIKey")
 header = {"Authorization": key, "Content-Type": "application/json"}
 
 
-def generate_timestamp(lesson_id):
+def generate_timestamp(lesson_id, *, attempt=None):
     upload_status()
-    checked_request(
-        requests.post,
-        f"https://www.lingq.com/api/v3/en/lessons/{lesson_id}/genaudio/",
-        json={},
-        headers=header,
-    )
+    if attempt is not None:
+        attempt.timestamp(lesson_id, "uncertain")
+    try:
+        checked_request(
+            requests.post,
+            f"https://www.lingq.com/api/v3/en/lessons/{lesson_id}/genaudio/",
+            json={},
+            headers=header,
+        )
+    except _UploadError as error:
+        if attempt is not None and error.code == "rejected":
+            attempt.timestamp(lesson_id, "failed")
+        raise
+    if attempt is not None:
+        attempt.timestamp(lesson_id, "requested")
     logger.debug(f"Requested timestamp generation for lesson {lesson_id}")
 
 
@@ -50,10 +59,10 @@ def lesson_ids_for_course(collection_id, lesson_ids=None):
     return lesson_ids
 
 
-def generate_timestamp_for_course(collection_id, *, lesson_ids=None):
+def generate_timestamp_for_course(collection_id, *, lesson_ids=None, attempt=None):
     upload_status()
     ids = lesson_ids_for_course(collection_id, lesson_ids)
     logger.info(f"Generating timestamps for {len(ids)} lessons in collection {collection_id}")
     for lesson_id in ids:
-        generate_timestamp(lesson_id)
+        generate_timestamp(lesson_id, attempt=attempt)
     logger.info(f"Requested timestamp generation for all {len(ids)} lessons")

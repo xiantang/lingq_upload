@@ -288,6 +288,27 @@ func (db *Store) Uploads(ctx context.Context, f LibraryFilters) (string, error) 
 // DashboardCourse returns the course, its owned lessons and recorded attempts.
 // An empty string means the course is absent from the complete catalog.
 func (db *Store) DashboardCourse(ctx context.Context, id int64) (string, error) {
+	return db.courseDetail(ctx, id, "")
+}
+
+// CourseInspection adds the private local upload references to the HTML
+// view only. The JSON API uses DashboardCourse and never selects paths.
+func (db *Store) CourseInspection(ctx context.Context, id int64) (string, error) {
+	return db.courseDetail(ctx, id, `
+    'materials', (SELECT json_group_array(json_object(
+        'attempt', m.attempt_id, 'kind', m.kind, 'position', m.position,
+        'filename', m.filename, 'relative', m.relative_path))
+        FROM upload_materials m JOIN latest USING(account_id)
+        JOIN history h USING(attempt_id) WHERE m.kind <> 'text'),
+    'pairings', (SELECT json_group_array(json_object(
+        'attempt', attempt_id, 'position', position, 'heading', heading, 'lesson', lesson_id,
+        'alignment', alignment, 'audio', audio_state, 'timestamp', timestamp_state))
+        FROM (SELECT c.* FROM upload_chapters c JOIN latest USING(account_id)
+              JOIN history h USING(attempt_id)
+              ORDER BY h.start_time DESC, c.attempt_id DESC, c.position)),`)
+}
+
+func (db *Store) courseDetail(ctx context.Context, id int64, inspection string) (string, error) {
 	return db.run(ctx, dashboardLibrary+fmt.Sprintf(`,
 details AS (
     SELECT * FROM current_lessons WHERE course_id = %[1]d
@@ -295,11 +316,11 @@ details AS (
 ), history AS (
     SELECT * FROM uploads WHERE course_id = %[1]d ORDER BY start_time DESC, attempt_id DESC
 )
-SELECT json_object(
+SELECT json_object(%[2]s
     'course', `+courseJSON+`,
     'upload_history', (SELECT CASE WHEN count(*) > 0 THEN json_group_array(`+uploadJSON+`) END FROM history),
     'lessons', (SELECT json_group_array(`+lessonJSON+`) FROM details)
-) FROM summaries WHERE course_id = %[1]d;`, id))
+) FROM summaries WHERE course_id = %[1]d;`, id, inspection))
 }
 
 // DashboardLesson returns one owned lesson or an empty string if absent.

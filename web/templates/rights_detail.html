@@ -1,0 +1,43 @@
+{{define "rights-detail"}}
+<a class="link" href="/reviews">← 版权审核</a>
+<div class="mt-5 flex items-baseline justify-between gap-2 flex-wrap">
+<h1>{{.Heading}}</h1>
+<span class="note">最近完整同步 · {{if .RightsSync.ObservedAt}}{{local .RightsSync.ObservedAt}} SGT{{else}}暂无记录{{end}}</span></div>
+{{if or (eq .RightsSync.LastSyncStatus "failed") (eq .RightsSync.LastSyncStatus "partial")}}<p role="status" class="error">最近一次同步未完成（{{local .RightsSync.LastSyncAt}} SGT），以下仅展示完整快照。</p>{{end}}
+{{with .RightsCourse}}
+<div class="my-5 flex flex-wrap items-center gap-4 text-slate-600 text-sm">
+{{template "badge" .Visibility}} <span>ID {{.ID}}</span><span>{{num .SharedLessons}} 节已分享课时</span>
+<span class="badge {{if eq .Decision "cleared"}}shared{{end}}">{{decision .Decision}}</span>
+<a class="link" href="/courses/{{.ID}}">课程详情 →</a></div>
+{{end}}
+<p class="notice">此页只读。获准访问看板的设备均可查看审核证据。审批流程暂不可用，此处不能修改授权决定或 LingQ 分享状态。来源中的链接仅以文本显示，不会打开。</p>
+{{if .TerritoryMismatch}}<p role="status" class="error">各素材的适用地区不一致，课程不能视为已核实。</p>{{end}}
+<section class="card report mb-5">
+<h2>当前素材 · {{len .RightsAssets}} 项{{if .RightsGaps}} · {{.RightsGaps}} 处缺口{{end}}</h2>
+<div class="table-scroll"><table class="reviews-list" aria-label="当前素材授权">
+<thead><tr><th>素材</th><th>决定</th><th>来源与证据</th><th>署名</th><th>适用地区</th><th>审核人 · 日期</th><th>缺口</th></tr></thead>
+<tbody>{{range .RightsAssets}}{{template "rights-asset-row" .}}
+{{else}}<tr><td colspan="7">尚无素材记录</td></tr>{{end}}</tbody></table></div>
+</section>
+<section class="card report">
+<h2>决定记录 · {{len .RightsHistory}} 条</h2>
+<p class="!pt-0">按记录时间从新到旧排列。迁移前导入的记录没有记录时间。</p>
+<div class="table-scroll"><table class="reviews-list" aria-label="决定记录">
+<thead><tr><th>记录时间 · SGT</th><th>素材</th><th>决定</th><th>来源与证据</th><th>署名</th><th>适用地区</th><th>审核人 · 日期</th></tr></thead>
+<tbody>{{range .RightsHistory}}<tr><td>{{if .RecordedAt}}{{local .RecordedAt}}{{else}}迁移前导入{{end}}</td>
+<td>{{.Asset}}</td><td><span class="decision {{.Decision}}">{{decision .Decision}}</span></td>
+<td>{{template "rights-evidence" .}}</td><td>{{or .Attribution "—"}}</td>
+<td>{{range $i, $t := .Territories}}{{if $i}}、{{end}}{{$t}}{{else}}—{{end}}</td>
+<td>{{or .Reviewer "—"}}<small>{{or .ReviewDate "—"}}</small></td></tr>
+{{else}}<tr><td colspan="7">尚无决定记录</td></tr>{{end}}</tbody></table></div>
+</section>
+{{end}}
+
+{{define "rights-asset-row"}}<tr><td>{{.Asset}}</td>
+<td><span class="decision {{.Decision}}">{{decision .Decision}}</span>{{if .Stale}}<small>素材已变动</small>{{end}}</td>
+<td>{{template "rights-evidence" .}}</td><td>{{or .Attribution "—"}}</td>
+<td>{{range $i, $t := .Territories}}{{if $i}}、{{end}}{{$t}}{{else}}—{{end}}</td>
+<td>{{or .Reviewer "—"}}<small>{{or .ReviewDate "—"}}</small></td>
+<td>{{range .Missing}}<small class="decision unverified">{{.}}</small>{{else}}无{{end}}</td></tr>{{end}}
+
+{{define "rights-evidence"}}{{or .Source "来源未记录"}}<small>{{or .Evidence "证据未记录"}}</small>{{end}}
