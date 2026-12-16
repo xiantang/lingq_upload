@@ -1,0 +1,213 @@
+// Command discover collects public catalog metadata for private review.
+// It does not request lesson data, download media or publish to LingQ.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"time"
+
+	"lingq_upload/internal/discovery"
+	"lingq_upload/internal/storage"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	if err := run(ctx, os.Args[1:], os.Stdout, &http.Client{}, time.Now().UTC()); err != nil && !errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+const usage = "usage: discover gutenberg|librivox|import|list|history|metadata [flags]"
+
+func run(ctx context.Context, args []string, out io.Writer, client *http.Client, now time.Time) error {
+	if len(args) == 0 {
+		return errors.New(usage)
+	}
+	command := args[0]
+	flags := flag.NewFlagSet("discover "+command, flag.ContinueOnError)
+	var dbPath, file, title, source, id, retrieved string
+	var limit, days int
+	var offline bool
+	switch command {
+	case "gutenberg":
+		flags.StringVar(&file, "file", "", "saved Top 100 HTML page (omit to use the public OPDS feed)")
+		flags.IntVar(&days, "days", 0, "saved chart window in days (1, 7 or 30)")
+		flags.BoolVar(&offline, "offline", false, "read the saved chart without network enrichment")
+		flags.StringVar(&retrieved, "retrieved", "", "saved chart retrieval time in RFC3339 (default file modification time)")
+		flags.IntVar(&limit, "limit", 0, "maximum books, 1-100 (default 5 online or 100 offline)")
+	case "librivox":
+		flags.StringVar(&title, "title", "", "English audiobook title prefix")
+		flags.IntVar(&limit, "limit", 10, "maximum English recordings, 1-100")
+	case "import":
+		flags.StringVar(&file, "file", "", "JSON array from a prior discovery command")
+	case "list":
+		flags.StringVar(&source, "source", "", "gutenberg or librivox (default both)")
+	case "history", "metadata":
+		flags.StringVar(&id, "id", "", "stable candidate ID")
+	default:
+		return errors.New(usage)
+	}
+	fetching := command == "gutenberg" || command == "librivox"
+	if fetching {
+		flags.StringVar(&dbPath, "db", "", "also save results to this SQLite database")
+	} else {
+		flags.StringVar(&dbPath, "db", ".lingq/analytics.sqlite", "local SQLite database")
+	}
+	if err := flags.Parse(args[1:]); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("unexpected positional arguments")
+	}
+	if fetching {
+		limitSet := false
+		flags.Visit(func(f *flag.Flag) {
+			if f.Name == "limit" {
+				limitSet = true
+			}
+		})
+		if !limitSet && command == "gutenberg" {
+			limit = 5
+			if offline {
+				limit = 100
+			}
+		}
+		if limit < 1 || limit > 100 {
+			return errors.New("-limit must be between 1 and 100")
+		}
+	} else if dbPath == "" {
+		return errors.New("empty database path")
+	}
+
+	var entries []discovery.Entry
+	var err error
+	enc := json.NewEncoder(out)
+	enc.SetIndent("", "  ")
+	switch command {
+	case "gutenberg":
+		var html []byte
+		at := now.UTC()
+		if file == "" {
+			if days != 0 || offline || retrieved != "" {
+				return errors.New("-days, -retrieved and -offline require a saved -file")
+			}
+		} else {
+			if days != 1 && days != 7 && days != 30 {
+				return errors.New("choose -days 1, 7 or 30 for a saved chart")
+			}
+			html, at, err = readFile(file)
+			if err != nil {
+				return err
+			}
+			if retrieved != "" {
+				at, err = time.Parse(time.RFC3339, retrieved)
+				if err != nil || at.IsZero() {
+					return errors.New("invalid -retrieved time, expected RFC3339")
+				}
+			}
+			if offline {
+				client = nil
+			} else if at.After(now) {
+				return errors.New("saved chart time is in the future")
+			}
+		}
+		entries, err = discovery.Gutenberg(ctx, client, html, days, limit, at.UTC())
+		if file != "" && !offline {
+			enriched := now.UTC()
+			for i := range entries {
+				entries[i].EnrichedAt = &enriched
+			}
+		}
+	case "librivox":
+		if strings.TrimSpace(title) == "" {
+			return errors.New("provide a -title prefix")
+		}
+		entries, err = discovery.SearchLibriVox(ctx, client, title, limit, now.UTC())
+	case "import":
+		if file == "" {
+			return errors.New("import requires -file")
+		}
+		data, _, readErr := readFile(file)
+		if readErr != nil {
+			return readErr
+		}
+		entries, err = discovery.ParseEntries(data)
+	default:
+		if command != "list" && strings.TrimSpace(id) == "" {
+			return errors.New("provide an -id")
+		}
+		if source != "" && source != "gutenberg" && source != "librivox" {
+			return errors.New("unknown source")
+		}
+		db, openErr := storage.OpenReadOnly(ctx, dbPath)
+		if openErr != nil {
+			return openErr
+		}
+		if command == "list" {
+			entries, err = db.Discoveries(ctx, source)
+		} else {
+			entries, err = db.DiscoveryHistory(ctx, id)
+			if err == nil && command == "metadata" {
+				if len(entries) == 0 {
+					return errors.New("unknown candidate")
+				}
+				return enc.Encode(entries[0].Document)
+			}
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if entries == nil {
+		entries = []discovery.Entry{}
+	}
+	if fetching || command == "import" {
+		for i := range entries {
+			if err := entries[i].Validate(); err != nil {
+				return fmt.Errorf("invalid result %d: %w", i+1, err)
+			}
+		}
+		if dbPath != "" && len(entries) > 0 {
+			db, err := storage.Open(ctx, dbPath)
+			if err != nil {
+				return err
+			}
+			if err := db.ImportDiscovery(ctx, entries); err != nil {
+				return err
+			}
+		}
+	}
+	if command == "import" {
+		return enc.Encode(map[string]int{"processed": len(entries)})
+	}
+	return enc.Encode(entries)
+}
+
+func readFile(path string) ([]byte, time.Time, error) {
+	const maximum = 64 << 20
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, time.Time{}, errors.New("cannot open discovery input")
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() || st.Size() < 1 || st.Size() > maximum {
+		return nil, time.Time{}, errors.New("expected a nonempty discovery file up to 64 MiB")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maximum+1))
+	if err != nil || int64(len(data)) != st.Size() {
+		return nil, time.Time{}, errors.New("incomplete discovery input")
+	}
+	return data, st.ModTime().UTC(), nil
+}

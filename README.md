@@ -3,10 +3,11 @@
 ## Purpose
 This project automates uploading audiobooks to [LingQ](https://www.lingq.com) using the [LingQ API](https://www.lingq.com/apidocs/).
 
-The project includes three components:
+The project includes four components:
 1. **Go downloader** - Downloads books from sites like english-e-reader.net
 2. **Python uploader** - Uploads books (EPUB + MP3s) to LingQ
 3. **Go analytics** - [Sync the owned catalog and report daily views](docs/analytics.md) or [validate and back up the database](docs/backup.md)
+4. **Go discovery** - Collect public book and audiobook metadata and inspect saved observations in SQLite
 
 See the [dashboard](web/README.md), [read-only HTTP API](internal/dashboard/README.md) and [macOS service setup](docs/launchd.md).
 
@@ -18,6 +19,38 @@ to see new upload attempts, including failures that never received a LingQ ID.
 Inspect chapter and audio pairs on each course, view read-only rights evidence
 and decision history under `/reviews`, and [monitor scheduled jobs](docs/launchd.md#monitor-jobs)
 under `/jobs`. Anyone with dashboard access can read the evidence details.
+
+## Discover books and recordings
+
+Search the [Gutenberg catalog](docs/gutenberg.md) and [LibriVox](docs/librivox.md)
+without a LingQ API key. These examples store results in a private local
+database. [Back up](docs/backup.md) an existing database before upgrading.
+
+```sh
+umask 077
+db=.lingq/analytics.sqlite
+go run ./cmd/analytics init -db "$db"
+go run ./cmd/discover gutenberg -limit 5 -db "$db"
+go run ./cmd/discover librivox -title Alice -limit 3 -db "$db"
+go run ./cmd/discover list -db "$db"
+```
+
+Omit `-db` from either search to preview the JSON without saving it.
+Live Gutenberg results use the download-sorted OPDS feed. The measurement
+window is unknown. For a specific 1-, 7- or 30-day ranking,
+[import a saved Top 100 page](docs/gutenberg.md#import-an-exact-top-100-chart).
+Discovery stores links and metadata only. It never downloads a book or
+recording, infers permission, changes course visibility or starts a schedule.
+
+Use the stable `metadata.candidate.id` from the list to inspect the
+[observation history](docs/discovery-storage.md) or export a private draft
+for review. Choose a fresh output filename to preserve any previous edits.
+
+```sh
+go run ./cmd/discover history -db "$db" -id librivox:200
+go run ./cmd/discover metadata -db "$db" -id librivox:200 > .lingq/reading-200.json
+go run ./cmd/review assess -file .lingq/reading-200.json
+```
 
 ## Review audiobook candidates
 
