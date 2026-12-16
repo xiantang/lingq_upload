@@ -94,8 +94,10 @@ reporting stay disabled until their schedulers are configured.
 - A job is **missed** when it has no recorded start an hour after its
   scheduled time. A pending monthly export can retry on the next daily
   run in the same Singapore month after points sync succeeds.
-- Inputs older than 36 hours are **stale**. A manual sync can refresh
-  the data without creating a scheduled run.
+- Inputs older than 36 hours are **stale**. The dashboard uses the latest
+  complete English catalog for snapshot age and that account's latest
+  complete ledger sync for points and monthly reports. A manual sync can
+  refresh these inputs. Job results cover the whole installation.
 - A run with no finish after two hours appears **timed out**. The
   dashboard cannot stop it. The next runner to acquire the lock marks
   unfinished runs from its predecessor as interrupted.

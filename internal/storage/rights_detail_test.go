@@ -85,10 +85,20 @@ func TestRightsDetailHistory(t *testing.T) {
 		t.Fatal("stale batch succeeded")
 	}
 	checkSQL(t, db, "SELECT count(*) FROM rights_history;", "3")
-	for _, query := range []string{"DELETE FROM rights_history;", "UPDATE rights_history SET recorded_at=NULL;"} {
+	for _, query := range []string{
+		"DELETE FROM rights_history;",
+		"UPDATE rights_history SET recorded_at=NULL;",
+		`PRAGMA recursive_triggers=OFF;
+		INSERT OR REPLACE INTO rights_history(event_id,account_id,course_id,asset,review,recorded_at)
+		SELECT event_id,account_id,course_id,asset,json_set(review,'$.evidence','Replaced'),recorded_at
+		FROM rights_history ORDER BY event_id LIMIT 1;`,
+	} {
 		if _, err := db.run(ctx, query); err == nil {
 			t.Fatal("history unexpectedly changed")
 		}
+	}
+	if history := courseReview(t, reader, 10).History; len(history) != 3 || history[2].Evidence != "Private consent" {
+		t.Fatal("original evidence was overwritten")
 	}
 
 	b.RunID = "private"

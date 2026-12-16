@@ -47,11 +47,19 @@ case ${1:-} in
     plutil -insert ThrottleInterval -integer 30 "$temp"
     plutil -insert StandardErrorPath -string "$dir/dashboard.log" "$temp"
     plutil -lint "$temp"
+    retries=0
     if launchctl print "$domain/$label" >/dev/null 2>&1; then
       launchctl bootout "$domain/$label"
+      # launchd can briefly return EIO while the old job is unloading.
+      retries=2
     fi
     mv "$temp" "$plist"
-    launchctl bootstrap "$domain" "$plist"
+    until launchctl bootstrap "$domain" "$plist"; do
+      code=$?
+      (( code == 5 && retries > 0 )) || exit "$code"
+      retries=$((retries - 1))
+      sleep 1
+    done
     ;;
   *)
     print -u2 "Usage: $0 install DIR | status | disable"

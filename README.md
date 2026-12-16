@@ -19,6 +19,15 @@ Inspect chapter and audio pairs on each course, view read-only rights evidence
 and decision history under `/reviews`, and [monitor scheduled jobs](docs/launchd.md#monitor-jobs)
 under `/jobs`. Anyone with dashboard access can read the evidence details.
 
+## Review audiobook candidates
+
+Add [versioned candidate metadata](docs/candidate.md) to an existing book
+directory. Use `go run ./cmd/review assess -file path/to/metadata.json` to
+check [redistribution evidence](docs/eligibility.md) offline. The
+[private review CLI](docs/approvals.md) verifies local files, shows the
+catalog comparison and records human approvals and revocations in SQLite.
+The dashboard stays read-only. All upload scripts still require private visibility.
+
 ## Local analytics storage
 
 Initialize or upgrade the local database from the repository root with Go 1.21+

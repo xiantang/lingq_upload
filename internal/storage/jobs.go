@@ -67,9 +67,12 @@ func (db *Store) Jobs(ctx context.Context, now time.Time) ([]JobStatus, error) {
 	}
 	fresh := make(map[string]*int64)
 	for _, r := range records {
-		fresh[r.Job] = r.Success
-		if r.Input != nil && (r.Success == nil || *r.Input > *r.Success) {
+		// Scheduler results are installation-wide. Even a recent success
+		// may have fetched a different language or account.
+		if r.Job == "snapshot" || r.Job == "points" {
 			fresh[r.Job] = r.Input
+		} else {
+			fresh[r.Job] = r.Success
 		}
 	}
 	statuses := make([]JobStatus, 0, len(records))

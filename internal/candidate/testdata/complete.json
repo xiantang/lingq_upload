@@ -1,0 +1,130 @@
+{
+  "title": "The Lantern - Taylor Reed",
+  "author": "Taylor Reed",
+  "source": "Example Library",
+  "description": "A fictional voyage.",
+  "level": "Intermediate 1",
+  "tags": ["adventure"],
+  "candidate": {
+    "version": 1,
+    "id": "lantern-1",
+    "visibility": "shared",
+    "territories": ["SG"],
+    "work": {"title": "The Lantern", "authors": ["Taylor Reed"], "language": "en", "published_on": "1904"},
+    "edition": {
+      "title": "The Lantern, second edition",
+      "language": "en",
+      "published_on": "2023-01-01",
+      "epub_url": "https://example.org/lantern.epub",
+      "txt_url": "https://example.org/lantern.txt"
+    },
+    "recording": {
+      "title": "The Lantern, unabridged",
+      "language": "en",
+      "published_on": "2024-02-01",
+      "narrators": ["Casey Lane"],
+      "duration_seconds": 300,
+      "chapters": [
+        {"position": 1, "title": "At sea", "duration_seconds": 300, "mp3_url": "https://example.org/lantern.mp3"}
+      ]
+    },
+    "source_ids": {"gutenberg": "0001", "librivox": "0002", "internet_archive": "lantern_example"},
+    "popularity": [
+      {"source": "gutenberg", "metric": "downloads", "observed_on": "2025-01-01", "window_days": 30, "value": 120},
+      {"source": "internet_archive", "metric": "views", "observed_on": "2025-01-01", "value": 250}
+    ],
+    "cefr": {"min": "A2", "max": "B1"},
+    "quality": {"text": 94, "audio": 91},
+    "catalog": {
+      "status": "clear",
+      "checked_on": "2025-01-01",
+      "reviewer": "Example reviewer",
+      "query": "The Lantern Taylor Reed",
+      "notes": "No matching edition in the synthetic catalog."
+    },
+    "assets": [
+      {
+        "kind": "text",
+        "path": "sample.txt",
+        "sha256": "af2bdbe1aa9b6ec1e2ade1d694f41fc71a831d0268e9891562113d8a62add1bf",
+        "evidence": [
+          {
+            "url": "https://example.org/permissions/text",
+            "terms": "Fictional commercial permission for text.",
+            "territories": [
+              "SG"
+            ],
+            "reviewer": "Example reviewer",
+            "reviewed_on": "2025-01-01",
+            "sha256": "af2bdbe1aa9b6ec1e2ade1d694f41fc71a831d0268e9891562113d8a62add1bf",
+            "commercial_redistribution": true,
+            "attribution_required": true,
+            "attribution": "Example Library text"
+          }
+        ]
+      },
+      {
+        "kind": "edition",
+        "path": "sample.txt",
+        "sha256": "af2bdbe1aa9b6ec1e2ade1d694f41fc71a831d0268e9891562113d8a62add1bf",
+        "evidence": [
+          {
+            "url": "https://example.org/permissions/edition",
+            "terms": "Fictional commercial permission for edition.",
+            "territories": [
+              "SG"
+            ],
+            "reviewer": "Example reviewer",
+            "reviewed_on": "2025-01-01",
+            "sha256": "af2bdbe1aa9b6ec1e2ade1d694f41fc71a831d0268e9891562113d8a62add1bf",
+            "commercial_redistribution": true,
+            "attribution_required": true,
+            "attribution": "Example Library edition"
+          }
+        ]
+      },
+      {
+        "kind": "translation",
+        "exclusion": "No translation supplied.",
+        "reviewer": "Example reviewer",
+        "reviewed_on": "2025-01-01"
+      },
+      {
+        "kind": "audio",
+        "path": "sample.txt",
+        "sha256": "af2bdbe1aa9b6ec1e2ade1d694f41fc71a831d0268e9891562113d8a62add1bf",
+        "evidence": [
+          {
+            "url": "https://example.org/permissions/audio",
+            "terms": "Fictional commercial permission for audio.",
+            "territories": [
+              "SG"
+            ],
+            "reviewer": "Example reviewer",
+            "reviewed_on": "2025-01-01",
+            "sha256": "af2bdbe1aa9b6ec1e2ade1d694f41fc71a831d0268e9891562113d8a62add1bf",
+            "commercial_redistribution": true,
+            "attribution_required": true,
+            "attribution": "Example Library audio"
+          }
+        ]
+      },
+      {
+        "kind": "cover",
+        "exclusion": "No cover supplied.",
+        "reviewer": "Example reviewer",
+        "reviewed_on": "2025-01-01"
+      }
+    ],
+    "policy": {
+      "url": "https://example.org/policy",
+      "terms": "Fictional permission to share on the platform.",
+      "territories": [
+        "SG"
+      ],
+      "reviewer": "Example reviewer",
+      "reviewed_on": "2025-01-01",
+      "allowed": true
+    }
+  }
+}

@@ -71,7 +71,7 @@ func TestRightsDetailTemplate(t *testing.T) {
 	html := out.String()
 	for _, want := range []string{
 		"Synthetic &lt;Course&gt;", "example.org/a", "[本地路径]", "Synthetic Author", "SG、US",
-		"缺少来源", "缺少审核日期", "素材已变动，需复核", "适用地区不一致", "迁移前导入", "审批流程暂不可用",
+		"缺少来源", "缺少审核日期", "素材已变动，需复核", "适用地区不一致", "迁移前导入", "此页只读", "review 命令审批",
 		`href="/reviews"`, `href="/courses/3"`,
 	} {
 		if !strings.Contains(html, want) {

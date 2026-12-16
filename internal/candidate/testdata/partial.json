@@ -1,0 +1,17 @@
+{
+  "title": "The Lantern",
+  "candidate": {
+    "version": 1,
+    "id": "lantern-2",
+    "visibility": "private",
+    "work": {"language": "en", "published_on": "1904"},
+    "source_ids": {"gutenberg": "0001"},
+    "popularity": [
+      {"source": "gutenberg", "metric": "downloads", "observed_on": "2025-01-01", "window_days": 30, "value": 0},
+      {"source": "internet_archive", "metric": "views", "observed_on": "2025-01-01"}
+    ],
+    "quality": {"text": 0},
+    "catalog": {"status": "unknown"},
+    "assets": [{"kind": "text"}]
+  }
+}

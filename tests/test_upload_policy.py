@@ -40,6 +40,21 @@ class UploadPolicyTests(unittest.TestCase):
             "id": 42, "status": "private", "results": [{"id": 7}]
         }
 
+    def test_candidate_intent_never_overrides_private_upload(self):
+        fixtures = Path(__file__).resolve().parents[1] / "internal/candidate/testdata"
+        for name in ("legacy.json", "partial.json", "complete.json"):
+            with self.subTest(name=name):
+                metadata = upload_book.load_metadata(fixtures / name)
+                self.assertTrue(metadata["title"])
+                self.assertNotIn("candidate", metadata)
+                upload_book.create_collections(
+                    metadata["title"], metadata["description"], metadata["tags"],
+                    metadata["level"], "",
+                )
+                body = self.request.call_args.kwargs["json"]
+                self.assertEqual(body["status"], "private")
+                self.assertNotIn("candidate", body)
+
     def test_unsafe_settings_stop_all_write_paths(self):
         cases = [
             (upload_book.create_collections, ("Test", "", [], "Beginner 1", "")),
