@@ -74,20 +74,21 @@ func parseDocument(raw json.RawMessage) (candidate.Document, error) {
 // Entry describes one source observation. IDs are stable, provider-prefixed
 // identifiers. WorkID may be shared across distinct recordings of one work.
 type Entry struct {
-	Source           string             `json:"source"`
-	SourceURL        string             `json:"source_url"`
-	TextURL          string             `json:"text_url,omitempty"`
-	RetrievedAt      time.Time          `json:"retrieved_at"`
-	EnrichedAt       *time.Time         `json:"enriched_at,omitempty"`
-	WorkID           string             `json:"work_id"`
-	EditionID        string             `json:"edition_id,omitempty"`
-	RecordingID      string             `json:"recording_id,omitempty"`
-	Rank             *int               `json:"rank,omitempty"`
-	WindowDays       *int               `json:"window_days,omitempty"`
-	Downloads        *int64             `json:"downloads,omitempty"`
-	ExpectedSections *int               `json:"expected_sections,omitempty"`
-	Warnings         []string           `json:"warnings,omitempty"`
-	Document         candidate.Document `json:"metadata"`
+	Source             string             `json:"source"`
+	SourceURL          string             `json:"source_url"`
+	TextURL            string             `json:"text_url,omitempty"`
+	RetrievedAt        time.Time          `json:"retrieved_at"`
+	CatalogRetrievedAt *time.Time         `json:"catalog_retrieved_at,omitempty"`
+	EnrichedAt         *time.Time         `json:"enriched_at,omitempty"`
+	WorkID             string             `json:"work_id"`
+	EditionID          string             `json:"edition_id,omitempty"`
+	RecordingID        string             `json:"recording_id,omitempty"`
+	Rank               *int               `json:"rank,omitempty"`
+	WindowDays         *int               `json:"window_days,omitempty"`
+	Downloads          *int64             `json:"downloads,omitempty"`
+	ExpectedSections   *int               `json:"expected_sections,omitempty"`
+	Warnings           []string           `json:"warnings,omitempty"`
+	Document           candidate.Document `json:"metadata"`
 }
 
 var sourceKey = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
@@ -119,6 +120,9 @@ func (e Entry) Validate() error {
 	}
 	if e.EnrichedAt != nil && (e.EnrichedAt.Before(e.RetrievedAt) || e.Source != "gutenberg" || e.WindowDays == nil) {
 		return errors.New("invalid saved chart enrichment time")
+	}
+	if t := e.CatalogRetrievedAt; t != nil && (e.Source != "librivox" || t.IsZero() || t.After(e.RetrievedAt)) {
+		return errors.New("invalid recording catalog retrieval time")
 	}
 	if e.Source == "gutenberg" {
 		for _, m := range e.Document.Candidate.Popularity {

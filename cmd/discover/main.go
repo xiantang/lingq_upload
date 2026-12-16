@@ -28,7 +28,7 @@ func main() {
 	}
 }
 
-const usage = "usage: discover gutenberg|librivox|import|list|history|metadata [flags]"
+const usage = "usage: discover gutenberg|librivox|archive|import|list|history|metadata|match|pair|rank [flags]"
 
 func run(ctx context.Context, args []string, out io.Writer, client *http.Client, now time.Time) error {
 	if len(args) == 0 {
@@ -37,6 +37,9 @@ func run(ctx context.Context, args []string, out io.Writer, client *http.Client,
 	command := args[0]
 	flags := flag.NewFlagSet("discover "+command, flag.ContinueOnError)
 	var dbPath, file, title, source, id, retrieved string
+	var edition, recording string
+	var reviews []string
+	var all bool
 	var limit, days int
 	var offline bool
 	switch command {
@@ -55,6 +58,18 @@ func run(ctx context.Context, args []string, out io.Writer, client *http.Client,
 		flags.StringVar(&source, "source", "", "gutenberg or librivox (default both)")
 	case "history", "metadata":
 		flags.StringVar(&id, "id", "", "stable candidate ID")
+	case "archive":
+		flags.StringVar(&id, "id", "", "LibriVox candidate ID")
+		flags.BoolVar(&all, "all", false, "refresh all saved LibriVox projects")
+	case "match":
+	case "pair":
+		flags.StringVar(&edition, "edition", "", "Gutenberg edition ID")
+		flags.StringVar(&recording, "recording", "", "LibriVox recording ID")
+	case "rank":
+		flags.Func("review", "path to a reviewed pair document (repeatable)", func(path string) error {
+			reviews = append(reviews, path)
+			return nil
+		})
 	default:
 		return errors.New(usage)
 	}
@@ -143,6 +158,18 @@ func run(ctx context.Context, args []string, out io.Writer, client *http.Client,
 			return readErr
 		}
 		entries, err = discovery.ParseEntries(data)
+	case "archive":
+		entries, err = refreshArchive(ctx, dbPath, id, all, client, now)
+	case "match", "pair", "rank":
+		db, err := storage.OpenReadOnly(ctx, dbPath)
+		if err != nil {
+			return err
+		}
+		rows, err := db.Discoveries(ctx, "")
+		if err != nil {
+			return err
+		}
+		return report(enc, command, rows, edition, recording, reviews, now)
 	default:
 		if command != "list" && strings.TrimSpace(id) == "" {
 			return errors.New("provide an -id")
@@ -172,7 +199,7 @@ func run(ctx context.Context, args []string, out io.Writer, client *http.Client,
 	if entries == nil {
 		entries = []discovery.Entry{}
 	}
-	if fetching || command == "import" {
+	if fetching || command == "import" || command == "archive" {
 		for i := range entries {
 			if err := entries[i].Validate(); err != nil {
 				return fmt.Errorf("invalid result %d: %w", i+1, err)
@@ -188,10 +215,49 @@ func run(ctx context.Context, args []string, out io.Writer, client *http.Client,
 			}
 		}
 	}
-	if command == "import" {
+	if command == "import" || command == "archive" {
 		return enc.Encode(map[string]int{"processed": len(entries)})
 	}
 	return enc.Encode(entries)
+}
+
+// Refresh from one snapshot and commit only after every requested lookup succeeds.
+func refreshArchive(ctx context.Context, path, id string, all bool, client *http.Client, now time.Time) ([]discovery.Entry, error) {
+	if all == (id != "") {
+		return nil, errors.New("choose one of -id or -all")
+	}
+	db, err := storage.OpenReadOnly(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.Discoveries(ctx, "librivox")
+	if err != nil {
+		return nil, err
+	}
+	var updates []discovery.Entry
+	for _, row := range rows {
+		if row.RecordingID == "" || row.EditionID != "" || (!all && row.Document.Candidate.ID != id) {
+			continue
+		}
+		if len(updates) > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(time.Second):
+			}
+		}
+		// A later LibriVox sync must supersede this batch even when it
+		// commits during a rate-limit delay between lookups.
+		fresh, err := discovery.Archive(ctx, client, row, now)
+		if err != nil {
+			return nil, err
+		}
+		updates = append(updates, fresh)
+	}
+	if len(updates) == 0 {
+		return nil, errors.New("no matching LibriVox recording")
+	}
+	return updates, nil
 }
 
 func readFile(path string) ([]byte, time.Time, error) {
