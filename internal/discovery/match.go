@@ -99,6 +99,29 @@ func matchWords(s string) string {
 	}), " ")
 }
 
+// Catalogs sometimes expand a given name in parentheses. Discard that
+// expansion only when every word agrees with the displayed name or initial.
+func authorName(raw string) string {
+	if last, first, ok := strings.Cut(raw, ","); ok {
+		if short, expanded, ok := strings.Cut(first, " ("); ok && strings.HasSuffix(expanded, ")") {
+			a, b := strings.Fields(matchWords(short)), strings.Fields(matchWords(expanded))
+			agree := len(a) > 0 && len(a) == len(b)
+			for i := 0; agree && i < len(a); i++ {
+				agree = a[i] == b[i] || (len(a[i]) == 1 && strings.HasPrefix(b[i], a[i]))
+			}
+			if agree {
+				first = short
+			}
+		}
+		raw = first + " " + last
+	}
+	name := matchWords(raw)
+	if strings.Count(name, " ") >= 2 {
+		name = strings.TrimPrefix(name, "sir ")
+	}
+	return name
+}
+
 func describeForMatch(e Entry) matchInfo {
 	c := e.Document.Candidate
 	info := matchInfo{id: e.EditionID}
@@ -111,10 +134,7 @@ func describeForMatch(e Entry) matchInfo {
 			title = c.Work.Title
 		}
 		for _, author := range c.Work.Authors {
-			if last, first, ok := strings.Cut(author, ","); ok {
-				author = first + " " + last
-			}
-			name := matchWords(author)
+			name := authorName(author)
 			switch name {
 			case "", "anonymous", "unknown", "various", "various authors":
 				info.uncertain = true
@@ -191,7 +211,12 @@ func comparePair(book, audio matchInfo, ambiguous bool) Match {
 	if ambiguous {
 		flag("multiple_editions")
 	}
-	if book.title == "" || book.title != audio.title {
+	// LibriVox omits leading articles for some English projects. Only
+	// accept that difference when the recording cites this exact book.
+	if audio.gutenberg != "" && book.language == "en" && audio.language == "en" && audio.title != "" &&
+		(book.title == "the "+audio.title || book.title == "an "+audio.title || book.title == "a "+audio.title) {
+		m.Reasons = append(m.Reasons, "leading_article_omitted")
+	} else if book.title == "" || book.title != audio.title {
 		flag("title_mismatch")
 	} else {
 		m.Reasons = append(m.Reasons, "title_match")

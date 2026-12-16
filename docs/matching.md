@@ -23,7 +23,11 @@ Keep dated copies to compare decisions across refreshes.
 3. The comparison ignores case and punctuation, removes apostrophes, and
    reads `&` as `and`. It compares complete author lists after converting
    `Last, First` to `First Last` and sorting. It compares the primary language
-   codes of the edition and recording. A LibriVox suffix such as
+   codes of the edition and recording. The matcher recognizes the title
+   “Sir” before a full name and parenthetical expansions that agree with
+   the displayed initials. For an explicit Gutenberg reference between
+   English records, it also recognizes an omitted leading “A”, “An” or “The”
+   in the LibriVox title. A LibriVox suffix such as
    `(version 3)` identifies another reading.
 4. Other trailing parenthetical or bracketed notes and `and Other Stories`
    may yield the same base title. These pairs require review. The matcher

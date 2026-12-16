@@ -132,3 +132,27 @@ func TestMatchesUncertainSource(t *testing.T) {
 		t.Fatalf("trusted a chart byline: %+v", got)
 	}
 }
+
+func TestMatchesEnglishCatalogForms(t *testing.T) {
+	for _, tt := range []struct {
+		book, audio string
+		review      bool
+	}{
+		{"Wells, H. G. (Herbert George)", "H. G. Wells", false},
+		{"Baum, L. Frank (Lyman Frank)", "L. Frank Baum", false},
+		{"Doyle, Arthur Conan", "Sir Arthur Conan Doyle", false},
+		{"Wells, H. G. (Henry Thomas)", "H. G. Wells", true},
+		{"Wells, H. G. (translator)", "H. G. Wells", true},
+	} {
+		book, audio := matchBook("35", "The Time Machine"), matchRecording("817", "Time Machine", "35")
+		book.Document.Candidate.Work.Authors = []string{tt.book}
+		audio.Document.Candidate.Work.Authors = []string{tt.audio}
+		got := Matches([]Entry{book, audio})
+		if len(got) != 1 || got[0].Review != tt.review || !slices.Contains(got[0].Reasons, "leading_article_omitted") {
+			t.Errorf("unexpected match for %q: %+v", tt.book, got)
+		}
+	}
+	if len(Matches([]Entry{matchBook("35", "The Time Machine"), matchRecording("817", "Time Machine", "")})) != 0 {
+		t.Fatal("stripped article without a source reference")
+	}
+}

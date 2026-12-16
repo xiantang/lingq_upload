@@ -9,8 +9,9 @@ go run ./cmd/discover list -source librivox -db .lingq/analytics.sqlite
 ```
 
 Omit `-db` from the search to print the JSON without saving it. The default
-limit is 10 English projects. Choose a value from 1 through 100. Include a
-leading article such as “The” if it appears in the catalog title.
+limit is 10 English projects. Choose a value from 1 through 100. The
+catalog often omits leading articles. For example, use `-title "Time Machine"`
+for *The Time Machine* and `-title "Secret Garden"` for *The Secret Garden*.
 
 The [LibriVox API](https://librivox.org/api/info/) supports a title prefix
 with `^`. The command adds the prefix marker, requests extended JSON in
