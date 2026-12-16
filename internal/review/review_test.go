@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -21,6 +22,7 @@ func writeFile(t *testing.T, path string, b []byte) {
 }
 
 func TestFingerprint(t *testing.T) {
+	files := make(fileSet)
 	root := t.TempDir()
 	first := filepath.Join(root, "first")
 	writeFile(t, first, []byte("a"))
@@ -33,18 +35,18 @@ func TestFingerprint(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"", ".", "..", "../first", first, "dir/../first", "link", "linked_dir/first", "empty", "missing", ".env"} {
-		if _, ok := fingerprint(root, candidate.Asset{Path: path}); ok {
+		if _, ok := files.fingerprint(root, candidate.Asset{Path: path}); ok {
 			t.Fatalf("unexpected fingerprint for %q", path)
 		}
 	}
 	one := sha256.Sum256([]byte("a"))
 	two := sha256.Sum256([]byte("b"))
 	expect := digest(append(one[:], two[:]...))
-	got, ok := fingerprint(root, candidate.Asset{Paths: []string{"first", "second"}})
+	got, ok := files.fingerprint(root, candidate.Asset{Paths: []string{"first", "second"}})
 	if !ok || got != expect {
 		t.Fatalf("unexpected ordered fingerprint %s", got)
 	}
-	reversed, ok := fingerprint(root, candidate.Asset{Paths: []string{"second", "first"}})
+	reversed, ok := files.fingerprint(root, candidate.Asset{Paths: []string{"second", "first"}})
 	if !ok || reversed == got {
 		t.Fatal("track order did not affect recording fingerprint")
 	}
@@ -97,5 +99,61 @@ func TestReviewRechecksExpiredRights(t *testing.T) {
 	}
 	if err := Revoke(ctx, db, 7, doc.Candidate.ID, stale.LastEvent, "Review team", "Expiry"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestFileSetRejectsAtomicReplacement(t *testing.T) {
+	for _, name := range []string{"metadata.json", "first.mp3", "second.mp3"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			for _, file := range []string{"metadata.json", "first.mp3", "second.mp3"} {
+				writeFile(t, filepath.Join(dir, file), []byte("sample"))
+			}
+			files := make(fileSet)
+			if !files.read(filepath.Join(dir, "metadata.json"), io.Discard) {
+				t.Fatal("metadata read failed")
+			}
+			tracks := candidate.Asset{Paths: []string{"first.mp3", "second.mp3"}}
+			if _, ok := files.fingerprint(dir, tracks); !ok || !files.unchanged() {
+				t.Fatal("initial files should be stable")
+			}
+			// Preserve size and modification time to isolate the identity check.
+			path := filepath.Join(dir, name)
+			next := filepath.Join(dir, "replacement")
+			writeFile(t, next, []byte("edited"))
+			stamp := files[path].ModTime()
+			if err := os.Chtimes(next, stamp, stamp); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(next, path); err != nil {
+				t.Fatal(err)
+			}
+			if files.unchanged() {
+				t.Fatal("accepted an atomic replacement")
+			}
+		})
+	}
+}
+
+func TestFileSetRejectsSymlinkToOriginal(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "tracks")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "track.mp3"), []byte("sample"))
+	files := make(fileSet)
+	if _, ok := files.fingerprint(root, candidate.Asset{Path: "tracks/track.mp3"}); !ok {
+		t.Fatal("track read failed")
+	}
+	original := filepath.Join(root, "original")
+	if err := os.Rename(dir, original); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(original, dir); err != nil {
+		t.Fatal(err)
+	}
+	if files.unchanged() {
+		t.Fatal("accepted a new directory symlink pointing at the same track")
 	}
 }

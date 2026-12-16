@@ -45,7 +45,8 @@ counts only when their sources, metrics and time windows are comparable.
 
 ## Record review evidence
 
-- List target `territories` as unique two-letter uppercase country codes.
+- List target `territories` as unique uppercase [ISO 3166-1 alpha-2 codes](https://data.iana.org/time-zones/tzdb/iso3166.tab).
+  Unknown or placeholder codes block validation.
 - In `catalog`, record a manual LingQ search with `status` (`unknown`, `clear`,
   `possible` or `duplicate`), `query`, `checked_on`, `reviewer`, `notes` and
   any `matches`. Leave coverage unknown until someone checks.

@@ -49,12 +49,8 @@ func Evaluate(c Candidate, now time.Time) Decision {
 			d.Reasons = append(d.Reasons, kind+" missing")
 		case 1:
 			a := assets[kind][0]
-			if kind == "translation" && a.Exclusion != "" && c.Work != nil && c.Edition != nil {
-				from, _, _ := strings.Cut(c.Work.Language, "-")
-				to, _, _ := strings.Cut(c.Edition.Language, "-")
-				if from != "" && to != "" && from != to {
-					d.Reasons = append(d.Reasons, "translation exclusion conflicts with the edition language")
-				}
+			if kind == "translation" && a.Exclusion != "" && conflictingLanguages(c) {
+				d.Reasons = append(d.Reasons, "translation exclusion conflicts with the declared languages")
 			}
 			d.checkAsset(a, c.Territories, today)
 		default:
@@ -70,6 +66,31 @@ func Evaluate(c Candidate, now time.Time) Decision {
 	}
 	d.Eligible = len(d.Reasons) == 0
 	return d
+}
+
+func conflictingLanguages(c Candidate) bool {
+	var languages [3]string
+	if c.Work != nil {
+		languages[0] = c.Work.Language
+	}
+	if c.Edition != nil {
+		languages[1] = c.Edition.Language
+	}
+	if c.Recording != nil {
+		languages[2] = c.Recording.Language
+	}
+	var known string
+	for _, language := range languages {
+		base, _, _ := strings.Cut(language, "-")
+		if base == "" {
+			continue
+		}
+		if known != "" && base != known {
+			return true
+		}
+		known = base
+	}
+	return false
 }
 
 func (d *Decision) checkAsset(a Asset, target []string, today string) {

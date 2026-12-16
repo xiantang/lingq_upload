@@ -11,15 +11,32 @@ import (
 var eligibilityDay = time.Date(2026, 7, 1, 15, 59, 59, 0, time.UTC)
 
 func TestTranslationExclusionRequiresConsistentLanguages(t *testing.T) {
-	c := eligibleFixture()
-	c.Assets[2] = Asset{Kind: "translation", Exclusion: "Original edition", Reviewer: "Editor", ReviewedOn: "2026-01-01"}
-	c.Work, c.Edition = &Work{Language: "en"}, &Edition{Language: "en-US"}
-	if !Evaluate(c, eligibilityDay).Eligible {
-		t.Fatal("same language with a regional tag should allow justified exclusion")
-	}
-	c.Edition.Language = "fr"
-	if Evaluate(c, eligibilityDay).Eligible {
-		t.Fatal("translation evidence missing for a different language")
+	for _, tc := range []struct {
+		name      string
+		work      *Work
+		edition   *Edition
+		recording *Recording
+		eligible  bool
+	}{
+		{"regional variants", &Work{Language: "en"}, &Edition{Language: "en-US"}, &Recording{Language: "en-GB"}, true},
+		{"one known language", nil, &Edition{}, &Recording{Language: "fr"}, true},
+		{"translated edition", &Work{Language: "en"}, &Edition{Language: "fr"}, nil, false},
+		{"translated recording", &Work{Language: "en"}, &Edition{Language: "en-US"}, &Recording{Language: "fr"}, false},
+		{"missing edition", &Work{Language: "en"}, nil, &Recording{Language: "fr-CA"}, false},
+		{"missing work", nil, &Edition{Language: "fr"}, &Recording{Language: "en"}, false},
+		{"unknown work language", &Work{}, &Edition{Language: "fr"}, &Recording{Language: "en"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := eligibleFixture()
+			c.Work, c.Edition, c.Recording = tc.work, tc.edition, tc.recording
+			if d := Evaluate(c, eligibilityDay); !d.Eligible {
+				t.Fatalf("translation evidence present: %+v", d)
+			}
+			c.Assets[2] = Asset{Kind: "translation", Exclusion: "Original edition", Reviewer: "Editor", ReviewedOn: "2026-01-01"}
+			if d := Evaluate(c, eligibilityDay); d.Eligible != tc.eligible {
+				t.Fatalf("unexpected decision for translation exclusion: %+v", d)
+			}
+		})
 	}
 }
 

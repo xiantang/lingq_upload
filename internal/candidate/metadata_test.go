@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -60,6 +61,8 @@ func TestParseMetadataKeys(t *testing.T) {
 	for _, data := range []string{
 		`{}`, `null`, `{"title":" "}`, `{"title":"x"}{}`,
 		`{"title":"x","title":"y"}`, `{"title":"x","candidate":null}`,
+		`{"title":"x","sourceURL":"https://example.org/?token=hidden","SOURCEURL":"https://example.org/"}`,
+		`{"title":"x","author":"A","Author":"B"}`,
 		`{"title":"x","Candidate":{"version":1,"id":"a","visibility":"private"}}`,
 		`{"title":"x","candidate":{},"candidate":{"version":1,"id":"a","visibility":"private"}}`,
 		`{"title":"x","candidate":{"version":2,"id":"a","visibility":"private"}}`,
@@ -79,6 +82,9 @@ func TestRejectInvalidCandidateMetadata(t *testing.T) {
 	const prefix = `{"title":"Sample","candidate":{"version":1,"id":"book:1","visibility":"private",`
 	for _, field := range []string{
 		`"id":"new"`, `"ID":"new"`, `"typo":true`, `"territories":["SG","SG"]`,
+		`"territories":["ZZ"]`, `"policy":{"territories":["XX"]}`,
+		`"policy":{"url":"https://example.org:9999999"}`,
+		`"policy":{"url":"https://example.org:0"}`,
 		`"work":{"published_on":"2025-02-29"}`, `"work":{"language":"English"}`,
 		`"work":{"authors":[" "]}`, `"edition":{"epub_url":"file:///secret"}`,
 		`"edition":{"txt_url":"https://user:pass@example.org/book"}`,
@@ -102,6 +108,18 @@ func TestRejectInvalidCandidateMetadata(t *testing.T) {
 	} {
 		if _, err := Parse([]byte(prefix + field + "}}")); err == nil {
 			t.Errorf("accepted invalid candidate field %s", field)
+		}
+	}
+}
+
+func TestDecodeErrorsOmitPrivateInputs(t *testing.T) {
+	for _, value := range []string{"private_material", "9999999999999999999999999"} {
+		raw := `{"title":"x","candidate":{"version":1,"id":"a","visibility":"private","private_material":"secret"}}`
+		if value[0] == '9' {
+			raw = `{"title":"x","candidate":{"version":` + value + `,"id":"a","visibility":"private"}}`
+		}
+		if _, err := Parse([]byte(raw)); err == nil || strings.Contains(err.Error(), value) {
+			t.Fatal("decoder accepted or revealed private fields")
 		}
 	}
 }

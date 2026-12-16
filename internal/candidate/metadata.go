@@ -5,9 +5,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -109,11 +110,24 @@ type Quality struct {
 }
 
 var (
-	idPattern        = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$`)
-	languagePattern  = regexp.MustCompile(`^[a-z]{2,3}(-[a-zA-Z0-9]{2,8})*$`)
-	territoryPattern = regexp.MustCompile(`^[A-Z]{2}$`)
-	fieldPattern     = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	idPattern       = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$`)
+	languagePattern = regexp.MustCompile(`^[a-z]{2,3}(-[a-zA-Z0-9]{2,8})*$`)
+	fieldPattern    = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 )
+
+// ISO 3166-1 alpha-2 codes from the public domain tzdb iso3166.tab.
+// https://data.iana.org/time-zones/tzdb/iso3166.tab
+var territoryCodes = strings.Fields(`
+AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN
+BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ
+DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL
+GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM
+JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME
+MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP
+NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD
+SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO
+TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW
+`)
 
 func validID(id string) bool {
 	return idPattern.MatchString(id) && !strings.Contains(id, "..")
@@ -122,7 +136,7 @@ func validID(id string) bool {
 func validTerritories(territories []string) bool {
 	seen := make(map[string]bool)
 	for _, t := range territories {
-		if !territoryPattern.MatchString(t) || seen[t] {
+		if !slices.Contains(territoryCodes, t) || seen[t] {
 			return false
 		}
 		seen[t] = true
@@ -132,8 +146,15 @@ func validTerritories(territories []string) bool {
 
 func validURL(s string) bool {
 	u, err := url.Parse(s)
-	return err == nil && (u.Scheme == "http" || u.Scheme == "https") &&
-		u.Hostname() != "" && u.User == nil && !strings.ContainsAny(s, " ?#\\")
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
+		u.User != nil || strings.ContainsAny(s, " ?#\\") || strings.HasSuffix(u.Host, ":") {
+		return false
+	}
+	if u.Port() != "" {
+		port, err := strconv.ParseUint(u.Port(), 10, 16)
+		return err == nil && port > 0
+	}
+	return true
 }
 
 // Parse checks metadata syntax and values offline. It never fetches URLs,
@@ -149,7 +170,7 @@ func Parse(data []byte) (Document, error) {
 	}
 	var doc Document
 	if err := json.Unmarshal(data, &doc); err != nil {
-		return Document{}, fmt.Errorf("decode metadata: %w", err)
+		return Document{}, errors.New("invalid metadata field or type")
 	}
 	if strings.TrimSpace(doc.Title) == "" {
 		return Document{}, errors.New("metadata requires a title")
@@ -208,9 +229,11 @@ func checkKeys(dec *json.Decoder, depth int, strict bool) error {
 			if strict && !fieldPattern.MatchString(name) {
 				return errors.New("invalid candidate field name")
 			}
-			if depth == 0 && (strings.EqualFold(name, "candidate") || strings.EqualFold(name, "title")) {
-				if name != "candidate" && name != "title" {
-					return errors.New("invalid metadata field name")
+			if depth == 0 {
+				for _, field := range []string{"title", "author", "level", "description", "tags", "source", "sourceURL", "source_url", "candidate"} {
+					if name != field && strings.EqualFold(name, field) {
+						return errors.New("invalid metadata field name")
+					}
 				}
 				childStrict = name == "candidate"
 			}

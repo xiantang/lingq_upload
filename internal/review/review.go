@@ -3,6 +3,7 @@
 package review
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -38,10 +39,13 @@ func Inspect(ctx context.Context, db *storage.Store, accountID int64, file strin
 	if accountID <= 0 {
 		return Report{}, errors.New("a positive account is required")
 	}
-	data, err := os.ReadFile(file)
-	if err != nil {
+	files := make(fileSet)
+	var metadata bytes.Buffer
+	root := filepath.Dir(file)
+	if !files.track(root, true) || !files.read(file, &metadata) {
 		return Report{}, errors.New("cannot read candidate metadata")
 	}
+	data := metadata.Bytes()
 	doc, err := candidate.Parse(data)
 	if err != nil {
 		return Report{}, err
@@ -73,7 +77,7 @@ func Inspect(ctx context.Context, db *storage.Store, accountID int64, file strin
 		if a.Exclusion != "" {
 			continue
 		}
-		actual, ok := fingerprint(filepath.Dir(file), a)
+		actual, ok := files.fingerprint(root, a)
 		if !ok {
 			r.Blockers = append(r.Blockers, a.Kind+" file missing, empty, unsafe or unreadable")
 			continue
@@ -97,6 +101,10 @@ func Inspect(ctx context.Context, db *storage.Store, accountID int64, file strin
 	history, err := db.ApprovalHistory(ctx, accountID, c.ID)
 	if err != nil {
 		return Report{}, err
+	}
+	// A track or the metadata can change while we read later tracks or the ledger.
+	if !files.unchanged() {
+		r.Blockers = append(r.Blockers, "Candidate files changed during inspection")
 	}
 	if len(history) != 0 {
 		last := history[0]
@@ -122,9 +130,58 @@ func digest(b []byte) string {
 	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 
+// fileSet keeps the first observed identity for every file and track directory.
+// Rechecking open descriptors alone misses atomic replacement of a pathname.
+type fileSet map[string]os.FileInfo
+
+func sameState(before, after os.FileInfo) bool {
+	return os.SameFile(before, after) && (before.IsDir() ||
+		(before.Size() == after.Size() && before.ModTime().Equal(after.ModTime())))
+}
+
+func (files fileSet) track(path string, directory bool) bool {
+	info, err := os.Lstat(path)
+	if err != nil || info.IsDir() != directory {
+		return false
+	}
+	if !directory && (!info.Mode().IsRegular() || info.Size() == 0) {
+		return false
+	}
+	if first, ok := files[path]; ok {
+		return sameState(first, info)
+	}
+	files[path] = info
+	return true
+}
+
+func (files fileSet) read(path string, dst io.Writer) bool {
+	if !files.track(path, false) {
+		return false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	n, readErr := io.Copy(dst, f)
+	after, statErr := f.Stat()
+	closeErr := f.Close()
+	return readErr == nil && statErr == nil && closeErr == nil &&
+		n == files[path].Size() && sameState(files[path], after)
+}
+
+func (files fileSet) unchanged() bool {
+	for path, first := range files {
+		now, err := os.Lstat(path)
+		if err != nil || now.Mode()&os.ModeSymlink != 0 || !sameState(first, now) {
+			return false
+		}
+	}
+	return true
+}
+
 // For multiple tracks the hash covers their ordered, fixed-size binary
 // SHA-256 digests. Swapping two tracks invalidates the recording.
-func fingerprint(root string, asset candidate.Asset) (string, bool) {
+func (files fileSet) fingerprint(root string, asset candidate.Asset) (string, bool) {
 	paths := asset.Paths
 	if len(paths) == 0 {
 		paths = []string{asset.Path}
@@ -135,27 +192,15 @@ func fingerprint(root string, asset candidate.Asset) (string, bool) {
 			return "", false
 		}
 		path := root
-		for _, part := range strings.Split(relative, "/") {
+		parts := strings.Split(relative, "/")
+		for _, part := range parts[:len(parts)-1] {
 			path = filepath.Join(path, part)
-			info, err := os.Lstat(path)
-			if err != nil || info.Mode()&os.ModeSymlink != 0 {
+			if !files.track(path, true) {
 				return "", false
 			}
 		}
-		info, err := os.Lstat(path)
-		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
-			return "", false
-		}
-		f, err := os.Open(path)
-		if err != nil {
-			return "", false
-		}
 		h := sha256.New()
-		n, readErr := io.Copy(h, f)
-		after, statErr := f.Stat()
-		closeErr := f.Close()
-		if readErr != nil || statErr != nil || closeErr != nil || !os.SameFile(info, after) ||
-			info.Size() != n || after.Size() != n || !after.ModTime().Equal(info.ModTime()) {
+		if !files.read(filepath.Join(root, relative), h) {
 			return "", false
 		}
 		if len(paths) == 1 {
