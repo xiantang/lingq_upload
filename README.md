@@ -52,6 +52,24 @@ go run ./cmd/discover metadata -db "$db" -id librivox:200 > .lingq/reading-200.j
 go run ./cmd/review assess -file .lingq/reading-200.json
 ```
 
+## Compare books and recordings
+
+Refresh [Archive views](docs/archive.md) for saved LibriVox recordings.
+Then export [proposed matches](docs/matching.md) and the
+[ranked report](docs/ranking.md). Only the Archive step makes a network
+request or updates the database.
+
+```sh
+umask 077
+go run ./cmd/discover archive -db "$db" -all
+go run ./cmd/discover match -db "$db" > .lingq/matches.json
+go run ./cmd/discover rank -db "$db" > .lingq/report.json
+```
+
+An empty shortlist is expected before review. Check `blocked`, `incomplete`
+and `unmatched` for the next steps. [Prepare a pair](docs/ranking.md#review-one-pair)
+to supply manual LingQ search results, quality, difficulty and rights evidence.
+
 ## Review audiobook candidates
 
 Add [versioned candidate metadata](docs/candidate.md) to an existing book

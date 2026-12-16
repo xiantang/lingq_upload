@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -10,9 +11,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"lingq_upload/internal/candidate"
 	"lingq_upload/internal/discovery"
+	"lingq_upload/internal/ranking"
 )
 
 func TestDiscoverCLI(t *testing.T) {
@@ -93,4 +96,73 @@ func TestDiscoverCLI(t *testing.T) {
 		*doc.Candidate.Popularity[0].Value != 251 {
 		t.Fatalf("invalid or stale candidate metadata: %v", err)
 	}
+
+	// A later refresh of one work must not inflate the size of the catalog.
+	book := current[0]
+	book.RetrievedAt = book.RetrievedAt.Add(24 * time.Hour)
+	book.Warnings = nil
+	book.Document.Candidate.Edition.Language = "en"
+	days, views := 30, int64(99)
+	audio := discovery.Entry{
+		Source: "librivox", SourceURL: "https://librivox.org/example/", RetrievedAt: book.RetrievedAt,
+		WorkID: "librivox:2", RecordingID: "librivox:2",
+		Document: candidate.Document{Title: book.Document.Title, Candidate: &candidate.Candidate{
+			ID: "librivox:2", Version: 1, Visibility: "private", Work: book.Document.Candidate.Work,
+			Recording:  &candidate.Recording{Title: book.Document.Title, Language: "en"},
+			SourceIDs:  &candidate.SourceIDs{Gutenberg: "1", LibriVox: "2", InternetArchive: "example"},
+			Popularity: []candidate.Observation{{Source: "internet_archive", Metric: "views", ObservedOn: "2026-01-03", WindowDays: &days, Value: &views}},
+		}},
+	}
+	save := func(path string, v any) {
+		t.Helper()
+		data, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(saved, []discovery.Entry{book, audio})
+	run("import", "-file", saved, "-db", db)
+	var matches []discovery.Match
+	if err := json.Unmarshal(run("match", "-db", db), &matches); err != nil || len(matches) != 1 || matches[0].Review {
+		t.Fatalf("expected one high confidence match: %v, %v", matches, err)
+	}
+	draft, err := candidate.Parse(run("pair", "-db", db, "-edition", book.EditionID, "-recording", audio.RecordingID))
+	if err != nil || draft.Candidate == nil || draft.Candidate.Visibility != "private" || len(draft.Candidate.Assets) != 0 {
+		t.Fatalf("expected private draft without permissions: %v", err)
+	}
+	var blocked ranking.Report
+	before := run("rank", "-db", db)
+	if err := json.Unmarshal(before, &blocked); err != nil || blocked.DistinctWorks != 100 ||
+		blocked.EligibleWorks != 0 || len(blocked.Blocked) != 1 || len(blocked.Unmatched) != 99 || blocked.Blocked[0].Score != nil {
+		t.Fatalf("expected 100 distinct works and one blocked pair: %v", err)
+	}
+	review, err := os.ReadFile("../../internal/candidate/testdata/complete.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	template, err := candidate.Parse(review)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, fixture := draft.Candidate, template.Candidate
+	p.Assets, p.Policy, p.Territories = fixture.Assets, fixture.Policy, fixture.Territories
+	p.Catalog, p.Quality, p.CEFR = fixture.Catalog, fixture.Quality, fixture.CEFR
+	p.Popularity = nil // Measurement inputs must come from the private catalog.
+	reviewFile := filepath.Join(dir, "review.json")
+	save(reviewFile, draft)
+	args := []string{"rank", "-db", db, "-review", reviewFile}
+	out := run(args...)
+	var ranked ranking.Report
+	if err := json.Unmarshal(out, &ranked); err != nil || ranked.EligibleWorks != 1 || ranked.EligiblePairs != 1 ||
+		len(ranked.Ranked) != 1 || ranked.Ranked[0].Score == nil || len(ranked.Ranked[0].Components) != 5 ||
+		bytes.Contains(out, []byte(p.Catalog.Reviewer)) || !bytes.Equal(out, run(args...)) {
+		t.Fatalf("expected a reproducible private ranking with one eligible pair: %v", err)
+	}
+	if !bytes.Equal(before, run("rank", "-db", db)) {
+		t.Fatal("unexpected changes to stored history")
+	}
+	decode(run("history", "-db", db, "-id", "gutenberg:1"), 3)
 }
