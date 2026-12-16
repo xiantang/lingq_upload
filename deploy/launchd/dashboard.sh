@@ -30,6 +30,12 @@ case ${1:-} in
     plutil -insert ProgramArguments.0 -string "$dir/dashboard" "$temp"
     plutil -insert ProgramArguments.1 -string '-db' "$temp"
     plutil -insert ProgramArguments.2 -string "$dir/analytics.sqlite" "$temp"
+    if [[ -n ${LINGQ_MEDIA_ROOT:-} ]]; then
+      [[ "$LINGQ_MEDIA_ROOT" == /* && -d "$LINGQ_MEDIA_ROOT" && ! -L "$LINGQ_MEDIA_ROOT" ]] ||
+          { print -u2 'Expected an absolute media directory without a symlink'; exit 2; }
+      plutil -insert EnvironmentVariables -dictionary "$temp"
+      plutil -insert EnvironmentVariables.LINGQ_MEDIA_ROOT -string "$LINGQ_MEDIA_ROOT" "$temp"
+    fi
     if [[ -n ${TAILSCALE_IP:-} || -n ${TAILSCALE_PEER:-} ]]; then
       [[ -n ${TAILSCALE_IP:-} && -n ${TAILSCALE_PEER:-} ]] || exit 2
       plutil -insert ProgramArguments.3 -string '-tailscale-ip' "$temp"

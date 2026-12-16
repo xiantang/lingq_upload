@@ -11,6 +11,12 @@
 <div><dt><a href="/reviews?status=pending">待核实版权 →</a></dt><dd>{{num $op.PendingReviews}}</dd><small>门课程 · 每门核对五项素材</small></div>
 </dl>
 {{if not $op.DailyViews}}<p class="note mb-5">单日新增浏览需要连续两天的完整快照、相同的已分享课时和未回退的浏览计数。资料不足时显示「—」。</p>{{end}}
+{{if $op.DeclinedLessons}}<details class="card info mb-5"><summary>{{num $op.DeclinedLessons}} 个已分享课时的浏览计数低于前一天</summary>
+<p>与前一个完整新加坡日的快照相比，这些课时的计数变小了，因此单日新增浏览显示「—」。原因未知，这里只列出数据，不做推断。{{if gt $op.DeclinedLessons (len $op.DeclinedRows)}}仅显示下降最多的前 {{len $op.DeclinedRows}} 个。{{end}}</p>
+<div class="table-scroll"><table aria-label="浏览计数下降的课时" class="ops-table">
+<thead><tr><th scope="col">课时</th><th scope="col">前一天</th><th scope="col">当天</th></tr></thead>
+<tbody>{{range $op.DeclinedRows}}<tr><td><a class="link" href="/courses/{{.CourseID}}#lesson-{{.LessonID}}">{{or .Title "未命名课时"}}</a>{{if .CourseTitle}}<small>{{.CourseTitle}}</small>{{end}}</td><td>{{num .Before}}</td><td>{{num .After}}</td></tr>{{end}}</tbody>
+</table></div></details>{{end}}
 {{end}}
 <div class="ops-grid">
 <section class="card info"><h2>上传与审核</h2>

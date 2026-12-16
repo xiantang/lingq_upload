@@ -14,6 +14,7 @@
 <tbody>{{range .Courses}}
 <tr><td><a class="link" href="/courses/{{.ID}}">{{or .Title "未命名课程"}}</a>
 <small class="item-links">ID {{.ID}} {{template "lingq-course" .ID}}</small>
+<a class="link" href="/reviews/{{.ID}}">证据与审核历史 →</a>
 <small>{{if eq .Decision "restricted"}}建议暂停分享，替换受限素材或取得授权{{else if eq .Decision "cleared"}}保留证据，素材或地区变动后复核{{else if eq .ReviewedAssets 5}}建议暂停分享，核对授权地区差异{{else}}建议暂停分享，核实缺失的授权{{end}}</small></td>
 <td>{{num .SharedLessons}}</td>
 {{range .Assets}}<td><span class="decision {{.Decision}}">{{decision .Decision}}</span></td>{{end}}

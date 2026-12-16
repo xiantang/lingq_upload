@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 from requests_toolbelt.multipart.encoder import MultipartEncoder
 
 from generate_timestamp import generate_timestamp
-from upload_history import post_create, upload_attempt
+from upload_history import post_create, upload_attempt, upload_media
 from upload_policy import upload_status, verify_private_collection
 
 load_dotenv()
@@ -31,7 +31,12 @@ def uploading(mp3, collection_id, *, attempt=None):
     mp3 = Path(mp3)
     subtitle = mp3.with_suffix(".en.srt")
     title = _lesson_title(mp3)
-    with open(mp3, "rb") as audio, open(subtitle, "rb") as captions:
+    if attempt is not None:
+        attempt.chapter(1, timestamps=True)
+        attempt.material(1, "audio", path=mp3)
+        attempt.material(1, "text", path=subtitle)
+    with upload_media(attempt, 1, "audio", mp3) as audio, \
+            upload_media(attempt, 1, "text", subtitle) as captions:
         body = MultipartEncoder([
             ("language", "en"),
             ("collection", str(collection_id)),
@@ -44,10 +49,10 @@ def uploading(mp3, collection_id, *, attempt=None):
         ])
         lesson_id = post_create(
             "https://www.lingq.com/api/v3/en/lessons/import/", data=body,
-            attempt=attempt,
+            attempt=attempt, position=1, includes_audio=True,
             headers={"Authorization": key, "Content-Type": body.content_type},
         )
-    generate_timestamp(lesson_id)
+    generate_timestamp(lesson_id, attempt=attempt)
 
 
 def main():

@@ -1,0 +1,26 @@
+{{define "inspection"}}
+{{if .Batches}}
+<section class="card report inspection">
+<h2>章节与音频</h2>
+<p class="!pt-0">按本地上传记录配对。标题或编号一致不能证明朗读内容一致。时间戳已请求表示 LingQ 已接收请求，生成结果仍待确认。</p>
+{{range $i,$batch := .Batches}}
+<details {{if not $i}}open{{end}}>
+<summary class="cursor-pointer px-5 py-3 text-sm font-medium">{{local .StartedAt}} SGT · {{len .Rows}} 个章节</summary>
+{{range .Files}}<p class="!py-1 break-words">{{if eq .Kind "cover"}}封面{{else}}EPUB{{end}} · {{or .Filename "文件名未知"}} · {{.Status}}</p>{{end}}
+{{if .Rows}}
+<div class="table-scroll" tabindex="0" role="region" aria-label="章节对应关系">
+<table aria-label="章节与音频"><thead><tr><th>原文章节</th><th>音频文件</th><th>对应关系</th><th>时间戳</th><th>课时</th></tr></thead>
+<tbody>{{range .Rows}}<tr>
+<td><span class="position">{{.Position}}</span> {{or .Heading "标题未知"}}</td>
+<td>{{with .Track}}{{or .Filename "文件名未知"}}<small>{{.Status}}</small>{{else}}—{{end}}<small>{{.AudioLabel}}</small></td>
+<td>{{if eq .Alignment "review"}}<span class="flag">{{.AlignmentLabel}}</span>{{else}}{{.AlignmentLabel}}{{end}}</td>
+<td>{{.TimestampLabel}}</td>
+<td>{{if .Lesson}}{{if .Synced}}<a class="link" href="#lesson-{{.Lesson}}" hx-boost="false">课时 {{.Lesson}}</a>{{else}}尚未同步 · {{.Lesson}}{{end}}
+<small>{{template "lingq-reader" .Lesson}}</small>{{else}}尚无课时 ID{{end}}</td>
+</tr>{{end}}</tbody></table></div>
+{{end}}</details>
+{{end}}</section>
+{{else}}
+<p class="note mb-5">暂无本地 EPUB、封面和音频配对记录。时间戳未知。</p>
+{{end}}
+{{end}}

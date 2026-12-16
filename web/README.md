@@ -26,6 +26,8 @@ and upload failures. A snapshot older than 36 hours is flagged. Missing
 comparisons stay blank when a shared lesson appears, disappears or loses
 its comparable view count. Course and lesson totals count each ID once.
 Failed and uncertain uploads count recorded attempts, including retries.
+Open [定时任务](http://127.0.0.1:8765/jobs) for [job schedules and latest results](../docs/launchd.md#monitor-jobs),
+including missed jobs and stale inputs.
 
 Click the visibility totals to open the matching course or lesson list.
 Search `/lessons` by course or lesson title or ID. The lesson list groups
@@ -33,11 +35,19 @@ unknown visibility with other non-private, non-shared states. Open
 `/reviews?status=pending` to narrow the review list or
 `/revenue` to [filter points by month](../docs/revenue.md).
 
-Open `/chapters` to compare [chapter traffic](../docs/chapters.md)
-or `/reviews` to check [rights review coverage](../docs/rights.md). Evidence,
-rights source references, territories and reviewer details stay in the local
-CLI register. The library shows catalog and upload source labels.
-Course titles stay in the dashboard. Use **LingQ 课程** to open a course on LingQ
+Open `/chapters` to compare [chapter traffic](../docs/chapters.md). On
+`/courses/{id}`, **章节与音频** shows available chapter pairings, audio
+acknowledgements and timestamp requests by attempt. A confirmed lesson can
+appear before its next catalog sync. See [file presence checks](../docs/upload-history.md#inspect-course-materials)
+to enable local EPUB, cover and audio checks.
+
+On `/reviews`, select **证据与审核历史** to view [asset evidence and decisions](../docs/rights.md#inspect-evidence-and-decisions)
+at `/reviews/{id}`. The read-only page shows attribution, territories,
+reviewers and unresolved requirements. Anyone with dashboard access,
+including the configured Tailscale peer, can see these details. The list
+and JSON API omit private evidence. Opening the page never starts an upload.
+
+Use **LingQ 课程** to open a course on LingQ
 or **LingQ 阅读课文** to read a lesson in a new tab. These links use the English
 catalog's numeric IDs. Sign in to LingQ in that browser to view your private
 material. The dashboard sends no API key or lesson text with the link.

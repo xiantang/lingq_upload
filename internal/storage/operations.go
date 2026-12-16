@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strconv"
 )
 
 // OperationsReport summarizes the current English catalog and its account.
@@ -32,11 +33,29 @@ type OperationsReport struct {
 	UncertainUploads int    `json:"uncertain_uploads"`
 	RewardMonth      string `json:"reward_month"`
 	MonthlyRewards   *int64 `json:"monthly_rewards"`
+	// DeclinedLessons counts shared lessons whose counter fell below the
+	// previous complete day. DeclinedRows lists at most declinedLimit of them.
+	DeclinedLessons int              `json:"declined_lessons"`
+	DeclinedRows    []DeclinedLesson `json:"declined_rows"`
 }
+
+// DeclinedLesson is a shared lesson whose view counter decreased between the
+// two compared snapshots. No cause is inferred.
+type DeclinedLesson struct {
+	CourseID    int64  `json:"course_id"`
+	CourseTitle string `json:"course_title"`
+	LessonID    int64  `json:"lesson_id"`
+	Title       string `json:"title"`
+	Before      int64  `json:"before"`
+	After       int64  `json:"after"`
+}
+
+// declinedLimit bounds the declined lessons returned to the dashboard.
+const declinedLimit = 100
 
 // Select the prior day's last complete catalog before joining lessons. The
 // total requires the same shared lessons in the same courses on both days.
-const operationsQuery = dashboardLibrary + rightsCatalog + `,
+var operationsQuery = dashboardLibrary + rightsCatalog + `,
 previous AS (
     SELECT a.account_id, a.run_id
     FROM attempts a JOIN latest l USING (account_id)
@@ -48,9 +67,12 @@ previous AS (
                   JOIN courses USING (account_id, course_id)
     WHERE language = 'en' AND visibility = 'shared'
 ), daily AS (
-    SELECT c.views, CASE WHEN c.views >= p.views THEN c.views - p.views END AS delta
+    SELECT c.course_id, c.lesson_id, c.title, c.views, p.views AS before,
+           CASE WHEN c.views >= p.views THEN c.views - p.views END AS delta
     FROM current_lessons c LEFT JOIN prior_lessons p USING (course_id, lesson_id)
     WHERE c.visibility = 'shared'
+), declined AS (
+    SELECT * FROM daily WHERE views < before
 )
 SELECT json_object(
     'report', json_patch((` + overviewQuery + `), json_object(
@@ -62,7 +84,18 @@ SELECT json_object(
         'covered_lessons', count(delta),
         'reward_month', strftime('%Y-%m', 'now', '+8 hours'),
         'failed_uploads', (SELECT count(*) FROM local_uploads WHERE outcome = 'failed'),
-        'uncertain_uploads', (SELECT count(*) FROM local_uploads WHERE outcome = 'uncertain')
+        'uncertain_uploads', (SELECT count(*) FROM local_uploads WHERE outcome = 'uncertain'),
+        'declined_lessons', (SELECT count(*) FROM declined),
+        'declined_rows', (
+            SELECT json_group_array(json_object(
+                'course_id', d.course_id, 'course_title', coalesce(cc.title, ''),
+                'lesson_id', d.lesson_id, 'title', coalesce(d.title, ''),
+                'before', d.before, 'after', d.views
+            ))
+            FROM (SELECT * FROM declined ORDER BY before - views DESC, course_id, lesson_id
+                  LIMIT ` + strconv.Itoa(declinedLimit) + `) d
+            LEFT JOIN current_courses cc USING (course_id)
+        )
     )),
     'baseline', EXISTS (SELECT 1 FROM previous),
     'inventory', ` + rightsInventory + `,

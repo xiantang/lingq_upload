@@ -3,10 +3,12 @@ import argparse
 import json
 import logging
 import os
+import re
 import sys
+from collections import Counter
 from contextlib import ExitStack
 from glob import glob
-from os.path import basename
+from os.path import basename, splitext
 from urllib.parse import urlsplit
 
 import ebooklib
@@ -18,7 +20,9 @@ from requests_toolbelt.multipart.encoder import MultipartEncoder
 
 from generate_timestamp import generate_timestamp_for_course
 from update_lesson import update_metadata
-from upload_history import checked_request, post_create, upload_attempt
+from upload_history import (
+    checked_request, media_snapshot, post_create, safe_label, upload_attempt, upload_media,
+)
 from upload_policy import UploadValidationError, upload_status
 
 # Configure logging
@@ -353,11 +357,11 @@ def create_collections(title, description, tags, level, sourceURL, *, attempt=No
     )
 
 
-def upload_cover(cover_path, collectonID):
+def upload_cover(cover_path, collectonID, *, attempt=None):
     upload_status()
     logger.info("Uploading cover image to collection")
-    with open(cover_path, "rb") as cover:
-        m = MultipartEncoder([("image", (cover_path, cover, "image/jpg"))])
+    with upload_media(attempt, 0, "cover", cover_path) as cover:
+        m = MultipartEncoder([("image", (basename(cover_path), cover, "image/jpg"))])
         checked_request(
             requests.patch,
             f"https://www.lingq.com/api/v3/en/collections/{collectonID}/",
@@ -367,7 +371,74 @@ def upload_cover(cover_path, collectonID):
         )
 
 
-def prepare_lessons(book, audio_files):
+_NUMBERS = {
+    word: number
+    for sequence in (
+        "one two three four five six seven eight nine ten eleven twelve",
+        "i ii iii iv v vi vii viii ix x xi xii",
+    )
+    for number, word in enumerate(sequence.split(), 1)
+}
+
+
+def _heading(doc):
+    soup = BeautifulSoup(doc.content, "html.parser")
+    tag = soup.find(re.compile("^h[1-6]$"))
+    if tag:
+        return safe_label(" ".join(tag.get_text(" ", strip=True).split()))
+    # A paragraph may contain prose. Only accept standalone chapter markers.
+    para = soup.find("p")
+    if para:
+        label = para.get_text(" ", strip=True)
+        marker = re.fullmatch(r"chapter\s+(\w+)", label, re.I)
+        if marker and (marker[1].isdecimal() or marker[1].casefold() in _NUMBERS):
+            return safe_label(label)
+    return None
+
+
+def _label_parts(label):
+    key = " ".join(re.findall(r"[^\W_]+", (label or "").casefold()))
+    marker = re.match(r"(?:(chapter|ch|track|part) *)?(\d{1,6}|[a-z]+)\b", key)
+    if marker:
+        word = marker[2]
+        number = int(word) if word.isdecimal() else _NUMBERS.get(word) if marker[1] else None
+        if number is not None:
+            return number, key[marker.end():].strip()
+    return None, key
+
+
+def _alignments(headings, lessons):
+    """Compare visible labels only. Never change the actual upload order."""
+    titles = [_label_parts(h) for h in headings]
+    tracks = [_label_parts(splitext(basename(path))[0]) for _, path in lessons]
+    title_counts, track_counts = Counter(titles), Counter(tracks)
+    for position, (title, track) in enumerate(zip(titles, tracks), 1):
+        chapter, left = title
+        audio, right = track
+        if (
+            track == (None, "") or track_counts[track] > 1
+            or (title != (None, "") and title_counts[title] > 1)
+            or any(n is not None and n != position for n in (chapter, audio))
+            or (left and right and left != right)
+        ):
+            yield "review"
+        elif (left and left == right) or chapter == audio == position:
+            yield "matched"
+        else:
+            yield "ordered"
+
+
+def _record_book(attempt, headings, lessons, cover):
+    if cover:
+        attempt.material(0, "cover", path=cover[0])
+    for position, alignment in enumerate(_alignments(headings, lessons), 1):
+        text, audio = lessons[position - 1]
+        attempt.chapter(position, headings[position - 1], alignment, timestamps=True)
+        attempt.material(position, "audio", path=audio)
+        attempt.material(position, "text", content=text.encode("utf-8"))
+
+
+def prepare_lessons(book, audio_files, *, headings=None):
     """Validate all chapter/audio pairs before a course or upload attempt exists."""
     documents = list(book.get_items_of_type(ebooklib.ITEM_DOCUMENT))
     split = [doc for doc in documents if "split" in doc.get_name().lower()]
@@ -396,6 +467,8 @@ def prepare_lessons(book, audio_files):
         text = chapter_to_str(doc)
         if not text.strip():
             raise ValueError(f"Chapter {idx} contains no readable paragraph text.")
+        if headings is not None:
+            headings.append(_heading(doc))
         prepared.append((text, audiofile))
     return prepared
 
@@ -403,7 +476,10 @@ def prepare_lessons(book, audio_files):
 def upload_lessons(collectionID, book, listofmp3s, cover, *, attempt=None):
     """Upload a book to an existing collection."""
     upload_status()
-    lessons = prepare_lessons(book, listofmp3s)
+    headings = [] if attempt is not None else None
+    lessons = prepare_lessons(book, listofmp3s, headings=headings)
+    if attempt is not None:
+        _record_book(attempt, headings, lessons, cover)
     return _upload_prepared(collectionID, lessons, cover, attempt)
 
 
@@ -424,20 +500,24 @@ def _upload_prepared(collectionID, lessons, cover, attempt):
         h = {"Authorization": key, "Content-Type": "application/json"}
         # Use v3 API endpoint (v2 is obsolete for POST)
         lesson_endpoint = postAddress.replace("/v2/", "/v3/")
-        lesson_id = post_create(lesson_endpoint, attempt=attempt, json=body, headers=h)
+        lesson_id = post_create(
+            lesson_endpoint, attempt=attempt, position=idx, json=body, headers=h
+        )
         if lesson_id in lesson_ids:
             raise UploadValidationError("LingQ returned the same ID for multiple chapters.")
         lesson_ids.append(lesson_id)
         
         logger.info(f"Uploading audio file: {basename(audiofile)}")
         with ExitStack() as files:
-            audio = files.enter_context(open(audiofile, "rb"))
-            body = [("language", "en"), ("audio", (audiofile, audio, "audio/mpeg"))]
+            audio = files.enter_context(upload_media(attempt, idx, "audio", audiofile))
+            body = [("language", "en"), ("audio", (mp3name, audio, "audio/mpeg"))]
             if cover:
-                image = files.enter_context(open(cover[0], "rb"))
-                body.append(("image", (cover[0], image, "image/jpg")))
+                image = files.enter_context(upload_media(attempt, 0, "cover", cover[0]))
+                body.append(("image", (basename(cover[0]), image, "image/jpg")))
 
             m = MultipartEncoder(body)
+            if attempt is not None:
+                attempt.audio(idx, "uncertain")
             checked_request(
                 requests.patch,
                 f"https://www.lingq.com/api/v3/en/lessons/{lesson_id}/",
@@ -446,6 +526,8 @@ def _upload_prepared(collectionID, lessons, cover, attempt):
                 expected=(200, 204),
                 timeout=(10, 300),
             )
+            if attempt is not None:
+                attempt.audio(idx, "confirmed")
     return lesson_ids
 
 
@@ -488,8 +570,14 @@ def main():
         
         # Step 3: Load EPUB
         logger.info(f"Reading EPUB: {os.path.basename(files['epub'])}")
-        book = epub.read_epub(files['epub'])
-        lessons = prepare_lessons(book, files["mp3s"])
+        headings = [] if os.getenv("LINGQ_ANALYTICS_DB") else None
+        epub_digest = None
+        if headings is not None:
+            with media_snapshot(files["epub"]) as (snapshot, epub_digest):
+                book = epub.read_epub(snapshot)
+        else:
+            book = epub.read_epub(files["epub"])
+        lessons = prepare_lessons(book, files["mp3s"], headings=headings)
         if not postAddress or not postAddress.strip():
             raise ValueError("Set postAddress to the LingQ lesson endpoint before uploading.")
         
@@ -518,6 +606,9 @@ def main():
         source = metadata["source"]
         source_url = "https://english-e-reader.net" if source == "English-e-reader" else ""
         with upload_attempt(key, title, source, metadata["author"]) as attempt:
+            if attempt is not None:
+                attempt.material(0, "epub", path=files["epub"], digest=epub_digest)
+                _record_book(attempt, headings, lessons, cover)
             logger.info(f"Creating collection: {title}")
             collectionID = create_collections(
                 title, description, tags, level, source_url, attempt=attempt
@@ -525,7 +616,7 @@ def main():
             logger.info(f"Collection created (ID: {collectionID})")
 
             if cover:
-                upload_cover(cover[0], collectionID)
+                upload_cover(cover[0], collectionID, attempt=attempt)
 
             lesson_ids = _upload_prepared(collectionID, lessons, cover, attempt)
             logger.info("All lessons uploaded successfully")
@@ -534,7 +625,7 @@ def main():
             update_metadata(collectionID, tags, level_mapping.get(level, 1), lesson_ids=lesson_ids)
 
             logger.info("Generating timestamps for lessons")
-            generate_timestamp_for_course(collectionID, lesson_ids=lesson_ids)
+            generate_timestamp_for_course(collectionID, lesson_ids=lesson_ids, attempt=attempt)
 
         logger.info("Book upload completed successfully")
         

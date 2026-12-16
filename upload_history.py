@@ -1,11 +1,14 @@
 """Optional private upload history in the analytics database."""
 
+import hashlib
 import json
 import os
+import re
 import sqlite3
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import TemporaryFile
 from uuid import uuid4
 
 import requests
@@ -57,6 +60,75 @@ def _account_id(key):
         raise RuntimeError("Cannot verify the LingQ account for upload history.") from None
 
 
+def safe_label(value):
+    """Keep short display labels only. Never truncate a suspect value."""
+    if not value or len(value) > 255 or not value.isprintable():
+        return None
+    if value.startswith(".") or ".." in value or re.search(
+        r"[/\\:?%#@=&<>]|www\.|token|bearer|api[-_ ]?key|password|secret|[a-z0-9]{32,}",
+        value, re.I,
+    ):
+        return None
+    key = os.getenv("APIKey", "").strip()
+    if key and key.split()[-1] in value:
+        return None
+    return value
+
+
+def _reference(path):
+    path = Path(path)
+    name = safe_label(path.name)
+    root = os.getenv("LINGQ_MEDIA_ROOT")
+    if not name or not root or not root.strip() or ".." in path.parts:
+        return name, None
+    try:
+        base = Path(root).expanduser().absolute()
+        relative = path.absolute().relative_to(base)
+        if (not relative.parts or not all(map(safe_label, relative.parts))
+                or path.resolve(strict=True) != base.resolve(strict=True) / relative):
+            return name, None
+        return name, relative.as_posix()
+    except (OSError, ValueError, RuntimeError):
+        return name, None
+
+
+def _digest(stream, snapshot=None):
+    digest = hashlib.sha256()
+    for block in iter(lambda: stream.read(1024 * 1024), b""):
+        digest.update(block)
+        if snapshot is not None:
+            snapshot.write(block)
+    return digest.hexdigest()
+
+
+@contextmanager
+def media_snapshot(path):
+    """Keep the hashed bytes stable even if another process edits the source."""
+    with TemporaryFile() as snapshot:
+        with open(path, "rb") as stream:
+            digest = _digest(stream, snapshot)
+        snapshot.seek(0)
+        yield snapshot, digest
+
+
+@contextmanager
+def upload_media(attempt, position, kind, path):
+    """Stream a verified copy for recorded uploads, one file at a time."""
+    if attempt is None:
+        with open(path, "rb") as stream:
+            yield stream
+        return
+    with media_snapshot(path) as (stream, digest):
+        expected = attempt.db.execute(
+            """SELECT sha256 FROM upload_materials
+               WHERE account_id=? AND attempt_id=? AND position=? AND kind=?""",
+            (*attempt.identity, position, kind),
+        ).fetchone()
+        if not expected or expected[0] != digest:
+            raise _UploadError("validation", "Media changed after inspection.")
+        yield stream
+
+
 class _Attempt:
     def __init__(self, db, account_id, title, source, author):
         self.db = db
@@ -70,6 +142,63 @@ class _Attempt:
                 started_at, outcome)
                VALUES (?, ?, 'en', ?, ?, ?, 'private', ?, 'running')""",
             (*self.identity, title, author or None, source, _now()),
+        )
+
+    def material(self, position, kind, *, path=None, content=None, digest=None):
+        """Hash file bytes or an in-memory payload without persisting its contents."""
+        filename = relative = None
+        if path is not None:
+            if kind != "text":
+                filename, relative = _reference(path)
+            if digest is None:
+                with open(path, "rb") as stream:
+                    digest = _digest(stream)
+        else:
+            digest = hashlib.sha256(content).hexdigest()
+        self.db.execute(
+            """INSERT INTO upload_materials
+               (account_id, attempt_id, position, kind, filename, relative_path, sha256)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (*self.identity, position, kind, filename, relative, digest),
+        )
+
+    def chapter(self, position, heading=None, alignment="unknown", timestamps=False):
+        self.db.execute(
+            """INSERT INTO upload_chapters
+               (account_id, attempt_id, position, heading, alignment, audio_state, timestamp_state)
+               VALUES (?, ?, ?, ?, ?, 'pending', ?)""",
+            (*self.identity, position, safe_label(heading), alignment,
+             "pending" if timestamps else "unknown"),
+        )
+
+    def confirm_lesson(self, lesson_id, position, includes_audio):
+        if lesson_id in self.lesson_ids:
+            raise _UploadError("invalid_response")
+        self.lesson_ids.append(lesson_id)
+        # Keep the legacy ID list and the chapter acknowledgement atomic.
+        with self.db:
+            self.db.execute("BEGIN")
+            self.save()
+            if position is not None:
+                self.db.execute(
+                    """UPDATE upload_chapters SET lesson_id=?, audio_state=?
+                       WHERE account_id=? AND attempt_id=? AND position=?""",
+                    (lesson_id, "confirmed" if includes_audio else "pending",
+                     *self.identity, position),
+                )
+
+    def audio(self, position, state):
+        self.db.execute(
+            """UPDATE upload_chapters SET audio_state=?
+               WHERE account_id=? AND attempt_id=? AND position=?""",
+            (state, *self.identity, position),
+        )
+
+    def timestamp(self, lesson_id, state):
+        self.db.execute(
+            """UPDATE upload_chapters SET timestamp_state=?
+               WHERE account_id=? AND attempt_id=? AND lesson_id=?""",
+            (state, *self.identity, lesson_id),
         )
 
     def set_course(self, course_id):
@@ -111,10 +240,12 @@ def checked_request(method, url, *, expected=(200,), timeout=(10, 120), **kwargs
     return response
 
 
-def post_create(url, *, attempt, course=False, **kwargs) -> int:
+def post_create(url, *, attempt, course=False, position=None, includes_audio=False, **kwargs) -> int:
     """Require an ID on every create and record it before the next step."""
     upload_status()
     if attempt is not None:
+        if includes_audio:
+            attempt.audio(position, "uncertain")
         previous_write = attempt.may_have_written
         attempt.may_have_written = True
     try:
@@ -131,10 +262,7 @@ def post_create(url, *, attempt, course=False, **kwargs) -> int:
     if course:
         attempt.set_course(resource_id)
     else:
-        if resource_id in attempt.lesson_ids:
-            raise _UploadError("invalid_response")
-        attempt.lesson_ids.append(resource_id)
-        attempt.save()
+        attempt.confirm_lesson(resource_id, position, includes_audio)
     return resource_id
 
 
@@ -165,6 +293,8 @@ def upload_attempt(key, title, source, author=None):
     try:
         with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as db:
             db.execute("SELECT 1 FROM upload_attempts LIMIT 0")
+            db.execute("SELECT 1 FROM upload_chapters LIMIT 0")
+            db.execute("SELECT 1 FROM upload_materials LIMIT 0")
             attempt = _Attempt(db, _account_id(key), title, source, author)
             try:
                 yield attempt

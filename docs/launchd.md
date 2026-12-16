@@ -23,9 +23,8 @@ go build -o "$dir/analytics" ./cmd/analytics
 HOUR=6 MINUTE=0 LANGUAGE=en deploy/launchd/install.sh "$dir"
 ```
 
-For an existing installation, point `dir` at your existing dedicated directory
-and install with the same command. The installer sets directory permissions to
-700, sets database permissions to 600 and copies the runner beside the binary.
+The installer sets directory permissions to 700, sets database permissions
+to 600 and copies the runner beside the binary.
 Rerun it to change the language or schedule. Wait for any active sync to
 finish before reinstalling or disabling the job.
 
@@ -39,6 +38,31 @@ To start a baseline immediately, run
 ```sh
 launchctl kickstart "gui/$(id -u)/com.lingq-upload.analytics-snapshot"
 ```
+
+## Upgrade an existing schedule
+
+Wait for the current job to finish and [back up the database](backup.md).
+Set `dir` to the existing service directory. From the checkout, preserve the
+installed language and schedule while upgrading the database and runner.
+
+```sh
+(
+  set -e
+  umask 077
+  plist="$HOME/Library/LaunchAgents/com.lingq-upload.analytics-snapshot.plist"
+  hour=$(plutil -extract StartCalendarInterval.Hour raw "$plist")
+  minute=$(plutil -extract StartCalendarInterval.Minute raw "$plist")
+  language=$(plutil -extract ProgramArguments.1 raw "$plist")
+  go build -o "$dir/analytics" ./cmd/analytics
+  "$dir/analytics" init -db "$dir/analytics.sqlite"
+  HOUR="$hour" MINUTE="$minute" LANGUAGE="$language" deploy/launchd/install.sh "$dir"
+)
+```
+
+Rebuild and restart the [dashboard](#dashboard-service) with the same
+listener settings. Reinstalling registers the schedule without starting
+a sync. An existing archive for the current Singapore month suppresses
+duplicate exports. Earlier run times and results remain unknown.
 
 ## Points and monthly reports
 
@@ -59,8 +83,25 @@ Keep the reports outside the repository and include them in private backups.
 The archived file stays unchanged on later runs, including when a payment
 or adjustment arrives after the fifth. To view an updated report, run
 `"$dir/analytics" revenue -db "$dir/analytics.sqlite"` in a private terminal.
-Rebuild the binary and rerun the installer to upgrade an existing catalog-only
-agent.
+
+## Monitor jobs
+
+Open [定时任务](http://127.0.0.1:8765/jobs) for the last run, duration,
+result, last success and next scheduled time in each job's timezone.
+The page reads local records only. Discovery, audio, ranking and weekly
+reporting stay disabled until their schedulers are configured.
+
+- A job is **missed** when it has no recorded start an hour after its
+  scheduled time. A pending monthly export can retry on the next daily
+  run in the same Singapore month after points sync succeeds.
+- Inputs older than 36 hours are **stale**. A manual sync can refresh
+  the data without creating a scheduled run.
+- A run with no finish after two hours appears **timed out**. The
+  dashboard cannot stop it. The next runner to acquire the lock marks
+  unfinished runs from its predecessor as interrupted.
+
+The runner records one result per job including retries. Failures use
+fixed categories to keep credentials and raw responses private.
 
 ## Check and disable
 
@@ -74,12 +115,13 @@ Status exits nonzero for an unloaded agent or when no complete snapshot for
 the configured language exists in the last 36 hours. The runner writes a
 warning to the local log for stale data and for exhausted retries. There are
 no remote notifications. Only timestamps and fixed status messages go to the
-log. A failed sync gets two more attempts
-after waits of 60 and 120 seconds. A kernel lock prevents overlapping runner
+log. Syncs retry after waits of 60 and 120 seconds, except when configuration
+or the binary is unavailable. A kernel lock prevents overlapping runner
 invocations. Direct `analytics sync` calls bypass the lock.
 
-Disabling unloads the agent and removes its plist. It retains the local
-database, credentials, binary, runner and log. See [backup instructions](backup.md)
+Disabling unloads the agent, removes its plist and turns off its three
+schedules. It retains job history, the database, credentials, binary,
+runner and log. See [backup instructions](backup.md)
 for recovery and private rotation.
 
 Run `deploy/launchd/test.sh` on macOS for an offline test. It uses a temporary
@@ -103,6 +145,11 @@ go build -o "$dir/dashboard" ./cmd/dashboard
 deploy/launchd/dashboard.sh install "$dir"
 deploy/launchd/dashboard.sh status
 ```
+
+For optional [file presence checks](upload-history.md#inspect-course-materials),
+export the same absolute `LINGQ_MEDIA_ROOT` used by the uploader before
+running either install command. The installer saves only the directory
+setting in the launch agent environment. Leave it unset to skip checks.
 
 ### Private access from the MacBook Air
 

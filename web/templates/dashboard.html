@@ -22,8 +22,9 @@
 <a href="/chapters" {{if eq .Section "/chapters"}}aria-current="page"{{end}}>章节对比</a>
 <a href="/revenue" {{if eq .Section "/revenue"}}aria-current="page"{{end}}>积分收益</a>
 <a href="/reports" {{if eq .Section "/reports"}}aria-current="page"{{end}}>报告</a>
-<a href="/reviews" {{if eq .Section "/reviews"}}aria-current="page"{{end}}>版权审核</a>
+<a href="/reviews" {{if or (eq .Section "/reviews") .RightsCourse.ID}}aria-current="page"{{end}}>版权审核</a>
 <a href="/uploads" {{if eq .Section "/uploads"}}aria-current="page"{{end}}>上传记录</a>
+<a href="/jobs" {{if eq .Section "/jobs"}}aria-current="page"{{end}}>定时任务</a>
 </nav>
 <span class="ml-auto text-xs text-slate-600 flex items-center gap-2">
 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>只读</span>
@@ -36,6 +37,8 @@
 {{else if eq .Section "/trending"}}{{template "trending" .}}
 {{else if eq .Section "/performance"}}{{template "performance" .}}
 {{else if eq .Section "/chapters"}}{{template "chapters" .}}
+{{else if eq .Section "/jobs"}}{{template "jobs" .}}
+{{else if .RightsCourse.ID}}{{template "rights-detail" .}}
 {{else if .Course.ID}}{{template "detail" .}}
 {{else}}
 <div class="flex items-baseline justify-between gap-2 flex-wrap mb-6">
@@ -70,6 +73,7 @@
 <div class="my-5 flex flex-wrap items-center gap-4 text-slate-600 text-sm">
 {{template "badge" .Course.Visibility}} <span>ID {{.Course.ID}}</span><span>{{or .Course.Level "难度未知"}}</span><span>{{.Course.Lessons}} 节课</span><span>{{num .Course.Views}} 次累计浏览</span>
 {{template "lingq-course" .Course.ID}}
+<a class="link" href="/reviews/{{.Course.ID}}">版权证据与审核历史 →</a>
 {{range .Lessons}}{{if eq .Visibility "shared"}}<a class="link" href="/chapters?course={{$.Course.ID}}">查看章节对比 →</a>{{break}}{{end}}{{end}}</div>
 <dl class="course-facts card">
 <div><dt>作者</dt><dd>{{or .Course.Author "未知"}}</dd></div>
@@ -77,10 +81,11 @@
 <div><dt>最近同步 · SGT</dt><dd>{{local .Course.LastSyncAt}}</dd></div>
 <div><dt>最近成功上传 · SGT</dt><dd>{{local .Course.UploadedAt}}</dd></div>
 </dl>
+{{template "inspection" .}}
 {{if .History}}
 <details class="card mb-5 history"><summary>上传记录 · {{len .History}} 次 · 最近{{outcome .Course.Outcome}}</summary>
 {{template "attempts" .History}}</details>
 {{else}}<p class="note mb-5">暂无本地上传日志。LingQ 课程日期无法确认实际上传时间。</p>{{end}}
 <section class="card"><table aria-label="课时列表"><thead><tr><th>课时名称</th><th>状态</th><th class="compact">音频时长</th><th class="compact">课时日期</th><th>浏览量</th></tr></thead>
-<tbody>{{range .Lessons}}<tr id="lesson-{{.ID}}"><td>{{if .Position}}<span class="position">{{.Position}}</span> {{end}}{{or .Title "未命名课时"}}<small class="item-links">ID {{.ID}} {{template "lingq-reader" .ID}}</small></td><td>{{template "badge" .Visibility}}</td><td class="compact">{{duration .Duration}}</td><td class="compact">{{or .RemoteDate "—"}}</td><td>{{num .Views}}</td></tr>
+<tbody>{{range .Lessons}}<tr id="lesson-{{.ID}}"><td>{{if .Position}}<span class="position">{{.Position}}</span> {{end}}{{or .Title "未命名课时"}}<small class="item-links">ID {{.ID}} {{template "lingq-reader" .ID}}</small><small class="mobile-outcome">音频时长 {{duration .Duration}}</small></td><td>{{template "badge" .Visibility}}</td><td class="compact">{{duration .Duration}}</td><td class="compact">{{or .RemoteDate "—"}}</td><td>{{num .Views}}</td></tr>
 {{else}}<tr><td colspan="5">此课程暂无课时</td></tr>{{end}}</tbody></table></section>{{end}}

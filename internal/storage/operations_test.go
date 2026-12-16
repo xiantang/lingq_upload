@@ -121,11 +121,15 @@ func TestOperationsDailyCoverage(t *testing.T) {
 		t.Fatalf("measured zero: %+v", got)
 	}
 	addTrendDay(t, db, 6, trendLesson(1, 14), trendLesson(2, 1))
-	if got := readOperations(t, db); got.CoveredLessons != 1 || got.DailyViews != nil {
+	if got := readOperations(t, db); got.CoveredLessons != 1 || got.DailyViews != nil ||
+		got.DeclinedLessons != 1 || len(got.DeclinedRows) != 1 ||
+		got.DeclinedRows[0] != (DeclinedLesson{CourseID: 10, CourseTitle: "Luke's Podcast\n.quit", LessonID: 2,
+			Title: "Chapter 2", Before: 24, After: 1}) {
 		t.Fatalf("reset: %+v", got)
 	}
 	addTrendDay(t, db, 7, trendLesson(1, 15))
-	if got := readOperations(t, db); got.CoveredLessons != 1 || got.DailyViews != nil {
+	if got := readOperations(t, db); got.CoveredLessons != 1 || got.DailyViews != nil ||
+		got.DeclinedLessons != 0 || len(got.DeclinedRows) != 0 {
 		t.Fatalf("removed lesson: %+v", got)
 	}
 	missing := trendLesson(1, 16)
@@ -133,6 +137,33 @@ func TestOperationsDailyCoverage(t *testing.T) {
 	addTrendDay(t, db, 8, missing)
 	if got := readOperations(t, db); got.Views != nil || got.SharedViews != nil || got.DailyViews != nil {
 		t.Fatalf("missing counter: %+v", got)
+	}
+}
+
+func TestOperationsDeclinedLessons(t *testing.T) {
+	db := openTestStore(t)
+	var before, after []Lesson
+	for id := int64(1); id <= declinedLimit+5; id++ {
+		before = append(before, trendLesson(id, 1000))
+		after = append(after, trendLesson(id, 1000-id))
+	}
+	private := trendLesson(900, 50)
+	private.Visibility = "private"
+	before = append(before, private, trendLesson(901, 5))
+	private.Views = new(int64)
+	unknown := trendLesson(901, 0)
+	unknown.Views = nil
+	after = append(after, private, unknown, trendLesson(902, 0))
+	addTrendDay(t, db, 1, before...)
+	addTrendDay(t, db, 2, after...)
+	r := readOperations(t, db)
+	if r.DailyViews != nil || r.DeclinedLessons != declinedLimit+5 || len(r.DeclinedRows) != declinedLimit {
+		t.Fatalf("declined totals: %d rows of %d, daily %v", len(r.DeclinedRows), r.DeclinedLessons, r.DailyViews)
+	}
+	first, last := r.DeclinedRows[0], r.DeclinedRows[declinedLimit-1]
+	if first.LessonID != declinedLimit+5 || first.Before != 1000 || first.After != 1000-first.LessonID ||
+		first.Title == "" || first.CourseID != 10 || last.LessonID != 6 {
+		t.Fatalf("largest drops first: %+v, %+v", first, last)
 	}
 }
 

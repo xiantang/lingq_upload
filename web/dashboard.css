@@ -110,7 +110,7 @@
 .bars a:last-child span{background:#009c80}
 .bars a:hover span,.bars a:focus span{background:#143f94}
 .revenue div:last-child dd{color:#00785f}
-@media(max-width:1060px){
+@media(max-width:1140px){
  nav{order:3;width:100%;gap:20px;overflow-x:auto;white-space:nowrap}
  nav a{padding:12px 0}
  .brand{padding:13px 0}
@@ -142,7 +142,7 @@
 .lingq-link:hover,.lingq-link:focus-visible{color:#074b53;text-decoration:underline}
 .phone-only{display:none}
 @media(max-width:640px){
- nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;text-align:center}
+ header nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;text-align:center}
  nav a{padding:9px 0;font-size:13px}
  .phone-only{display:block}
  .chapter-list :is(td,th):nth-child(n+3):nth-child(-n+5){display:none}
@@ -209,3 +209,8 @@
   .ops-grid .info{padding:18px}
   .ops-table{min-width:380px}
 }
+
+.inspection details{border-top:1px solid #e2e8f0}
+.inspection table{min-width:760px;margin-top:12px}
+.inspection td:first-child,.inspection td:nth-child(2){width:25%;white-space:normal;overflow-wrap:anywhere}
+.inspection p{overflow-wrap:anywhere}

@@ -33,6 +33,41 @@ uploader recognizes English-e-reader from the provider's metadata, domain
 or legacy title suffix. Other books without a source label keep an unknown
 source. History omits URLs and file paths from this field.
 
+## Inspect course materials
+
+With history enabled, new uploads record available chapter labels, safe
+filenames, SHA-256 fingerprints, audio acknowledgements and timestamp
+request states. Book alignment compares chapter labels, track names and
+order. Listen to the recording to verify the actual narration. A timestamp
+request marked **已请求** means LingQ accepted the request. Completion can
+still be unknown. Older attempts may have no inspection records.
+
+The uploader parses a temporary copy of the EPUB and checks each media
+copy against its recorded fingerprint before sending it. Allow temporary
+space for one chapter and its cover. A changed file stops the operation.
+Check any earlier writes on LingQ before retrying.
+
+To check file presence, set the same absolute `LINGQ_MEDIA_ROOT` for the
+uploader **before upload** and the dashboard at startup. Use an existing
+dedicated media directory that is not a symlink. From the repository root
+with the database configured above, start the dashboard with this environment.
+
+```sh
+export LINGQ_MEDIA_ROOT="$PWD/downloads"
+go run ./cmd/dashboard -db "$LINGQ_ANALYTICS_DB"
+```
+
+Python can also read this setting from `.env`. The Go dashboard reads the
+process environment. For [launchd](launchd.md#dashboard-service), export
+the variable before installing the dashboard and keep the same listener
+settings.
+
+SQLite can store relative EPUB, audio and cover paths under this root.
+Leaving it unset omits relative paths from new records. The course page
+shows filenames and file status only. It skips unsafe paths and symlinks
+below the root. A presence check does not verify file contents. The
+dashboard serves no media downloads and keeps directory paths private.
+
 ## Read an attempt
 
 Each book or ELI directory, podcast file or YouTube MP3/SRT pair gets a
@@ -55,5 +90,6 @@ establish an upload time or a successful local upload.
 
 Keep the database and [backups](backup.md) private. History includes account
 and remote IDs, titles, available authors, source labels, requested visibility,
-UTC times and fixed error codes. It omits API credentials, raw responses,
-exception messages and media paths. A title can come from a file name.
+UTC times and fixed error codes. Inspection records can contain relative
+paths as described above. History omits API credentials, raw responses,
+exception messages and absolute media paths. A title can come from a file name.
