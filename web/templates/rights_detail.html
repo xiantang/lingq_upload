@@ -10,7 +10,7 @@
 <span class="badge {{if eq .Decision "cleared"}}shared{{end}}">{{decision .Decision}}</span>
 <a class="link" href="/courses/{{.ID}}">课程详情 →</a></div>
 {{end}}
-<p class="notice">此页只读。获准访问看板的设备均可查看审核证据。审批流程暂不可用，此处不能修改授权决定或 LingQ 分享状态。来源中的链接仅以文本显示，不会打开。</p>
+<p class="notice">此页只读。获准访问看板的设备均可查看审核证据。新候选作品需在本机使用 review 命令审批。此处不能修改授权决定或 LingQ 分享状态。来源中的链接仅以文本显示，不会打开。</p>
 {{if .TerritoryMismatch}}<p role="status" class="error">各素材的适用地区不一致，课程不能视为已核实。</p>{{end}}
 <section class="card report mb-5">
 <h2>当前素材 · {{len .RightsAssets}} 项{{if .RightsGaps}} · {{.RightsGaps}} 处缺口{{end}}</h2>

@@ -69,12 +69,42 @@ func TestJobsRestartTimeoutAndHistory(t *testing.T) {
         ('snapshot',unixepoch('2026-01-02 00:06:00'),unixepoch('2026-01-02 00:06:05'),'failed','sync');`, "")
 	j = jobAt(t, reader, "snapshot", "2026-01-02T00:12:00Z")
 	if j.Result != "failed" || j.ErrorCode != "sync" || j.LastSuccess != "2026-01-02T08:06:00+08:00" ||
-		j.FinishedAt != "2026-01-02T08:06:05+08:00" || j.Stale || j.Missed {
-		t.Fatalf("failed attempt overwrote successful timestamp: %+v", j)
+		j.FinishedAt != "2026-01-02T08:06:05+08:00" || !j.Stale || j.InputAt != "" || j.Missed {
+		t.Fatalf("expected prior success and missing catalog input: %+v", j)
 	}
 	checkSQL(t, db, "UPDATE job_schedules SET enabled=0;", "")
 	if j := jobAt(t, reader, "snapshot", "2026-01-10T00:00:00Z"); j.NextRun != "" || j.Missed || j.Stale || j.LastRun == "" {
 		t.Fatalf("disabled history: %+v", j)
+	}
+}
+
+func TestJobsSuccessDoesNotRefreshUnrelatedInputs(t *testing.T) {
+	db := openTestStore(t)
+	ctx := context.Background()
+	if err := db.Import(ctx, sample()); err != nil {
+		t.Fatal(err)
+	}
+	// A newer catalog and ledger belong to a different account and language.
+	other := sample()
+	other.AccountID++
+	other.Courses[0].Language = "fr"
+	other.ObservedAt = other.ObservedAt.Add(48 * time.Hour)
+	if err := db.Import(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	checkSQL(t, db, `INSERT INTO job_schedules(job,hour,minute,timezone,configured_at) VALUES
+        ('snapshot',16,0,'UTC',0),('points',16,0,'UTC',0),('monthly',16,0,'UTC',0);
+        INSERT INTO job_runs(job,started_at,finished_at,result)
+        SELECT job,unixepoch('2026-01-03 16:00'),unixepoch('2026-01-03 16:01'),'success'
+        FROM job_schedules WHERE job IN ('snapshot','points');`, "")
+	for _, job := range []string{"snapshot", "points", "monthly"} {
+		j := jobAt(t, db, job, "2026-01-03T16:02:00Z")
+		if !j.Stale || j.InputAt != "2026-01-01T16:00:00Z" {
+			t.Errorf("unrelated success masked stale input: %+v", j)
+		}
+		if job != "monthly" && (j.Result != "success" || j.LastSuccess != "2026-01-03T16:01:00Z") {
+			t.Errorf("missing scheduler result: %+v", j)
+		}
 	}
 }
 

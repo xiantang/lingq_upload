@@ -12,7 +12,15 @@ print 'export APIKey="Token dummy-secret"' > "$HOME/.config/lingq/env.zsh"
 cat > "$HOME/launchctl" <<'MOCK'
 #!/bin/sh
 case "$1" in
-    bootstrap) touch "$HOME/loaded" ;;
+    bootstrap)
+        if [ "$3" = "$HOME/Library/LaunchAgents/com.lingq-upload.dashboard.plist" ]; then
+            echo bootstrap >> "$HOME/attempts"
+            case "${BOOTSTRAP_FAILURE:-}" in
+                once) [ "$(wc -l < "$HOME/attempts")" -gt 1 ] || exit 5 ;;
+                5|7) exit "$BOOTSTRAP_FAILURE" ;;
+            esac
+        fi
+        touch "$HOME/loaded" ;;
     print) test -f "$HOME/loaded" ;;
     bootout) rm "$HOME/loaded" ;;
     *) exit 1 ;;
@@ -159,3 +167,32 @@ check_db 'SELECT count(*) FROM job_schedules WHERE enabled=0;' 3
 check_db "SELECT count(*) FROM job_runs WHERE job='monthly' AND result='success';" 2
 [[ ! -e $plist && ! -e $HOME/loaded && -f $dir/analytics.sqlite ]]
 print 'Snapshot agent tests passed'
+
+# Exercise a dashboard replacement without talking to the real launchd.
+plist=$HOME/Library/LaunchAgents/com.lingq-upload.dashboard.plist
+export LINGQ_MEDIA_ROOT="$dir/Test Media" TAILSCALE_IP=100.64.0.1 TAILSCALE_PEER=100.64.0.2
+mkdir "$LINGQ_MEDIA_ROOT"
+touch "$dir/dashboard"
+chmod +x "$dir/dashboard"
+dashboard_install() {
+    : > "$HOME/attempts"
+    : > "$HOME/delays"
+    BOOTSTRAP_FAILURE=$1 ./dashboard.sh install "$dir"
+}
+touch "$HOME/loaded"
+dashboard_install once
+[[ -e $HOME/loaded && $(wc -l < "$HOME/attempts") -eq 2 && $(<"$HOME/delays") == 1 ]]
+[[ $(plutil -extract EnvironmentVariables.LINGQ_MEDIA_ROOT raw "$plist") == "$LINGQ_MEDIA_ROOT" ]]
+[[ $(plutil -extract ProgramArguments.3 raw "$plist") == -tailscale-ip ]]
+[[ $(plutil -extract ProgramArguments.4 raw "$plist") == "$TAILSCALE_IP" ]]
+[[ $(plutil -extract ProgramArguments.5 raw "$plist") == -peer ]]
+[[ $(plutil -extract ProgramArguments.6 raw "$plist") == "$TAILSCALE_PEER" ]]
+if dashboard_install 5; then exit 1; else [[ $? == 5 ]]; fi
+[[ ! -e $HOME/loaded && $(wc -l < "$HOME/attempts") -eq 3 && $(wc -l < "$HOME/delays") -eq 2 ]]
+# A new install and unrelated errors both fail immediately.
+if dashboard_install 5; then exit 1; else [[ $? == 5 ]]; fi
+[[ $(wc -l < "$HOME/attempts") -eq 1 && ! -s $HOME/delays ]]
+touch "$HOME/loaded"
+if dashboard_install 7; then exit 1; else [[ $? == 7 ]]; fi
+[[ $(wc -l < "$HOME/attempts") -eq 1 && ! -s $HOME/delays ]]
+print 'Dashboard agent tests passed'
