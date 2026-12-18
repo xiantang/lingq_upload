@@ -14,6 +14,11 @@ SETTINGS = {
     "PATH": os.defpath,
 }
 
+
+def reply(**body):
+    return Mock(status_code=200, json=Mock(return_value=body))
+
+
 # The legacy uploaders load credentials on import.
 with patch.dict(os.environ, SETTINGS, clear=True), patch("dotenv.load_dotenv"):
     with patch("requests.sessions.Session.request", side_effect=AssertionError("HTTP on import")):
@@ -96,6 +101,77 @@ class UploadPolicyTests(unittest.TestCase):
         self.assertEqual(bodies[2], {"ids": [7], "add_shelves": ["books"], "add_tags": ["fiction"]})
         self.assertEqual(bodies[3], {"ids": [7], "level": 1})
 
+    def test_course_acknowledgement_must_confirm_private(self):
+        for create in (upload_book.create_collections, upload_podcast_cmd.create_collections):
+            for status in ("shared", "unknown", "PRIVATE", "", None, False):
+                with self.subTest(create=create, status=status):
+                    self.request.reset_mock()
+                    self.request.side_effect = [reply(id=42, status=status)]
+                    with self.assertRaisesRegex(ValueError, "private"):
+                        create("Example", "", [], "Beginner 1", "")
+                    self.request.assert_called_once()
+            for detail in (reply(id=42), reply(id=42, status="shared"),
+                           reply(id=19, status="private")):
+                self.request.reset_mock()
+                self.request.side_effect = [reply(id=42), detail]
+                with self.assertRaisesRegex(ValueError, "private"):
+                    create("Example", "", [], "Beginner 1", "")
+                self.assertEqual(self.request.call_count, 2)
+                self.assertEqual(self.request.call_args.kwargs["method"].lower(), "get")
+            self.request.side_effect = [reply(id=42), reply(id=42, status="private")]
+            self.assertEqual(create("Example", "", [], "Beginner 1", ""), 42)
+
+    def test_existing_book_destination_is_checked_before_cover_lesson_and_audio(self):
+        private = reply(id=42, status="private")
+        shared = reply(id=42, status="shared")
+        self.request.side_effect = [shared]
+        with self.assertRaisesRegex(ValueError, "private"):
+            upload_book.upload_cover("does-not-exist.jpg", 42)
+        self.assertEqual(self.request.call_args.kwargs["method"].lower(), "get")
+        for replies, methods in (
+            ([shared], ["get"]),
+            ([private, reply(id=7, status="shared")], ["get", "post"]),
+            ([private, reply(id=7), shared], ["get", "post", "get"]),
+            ([private, reply(id=7), private, reply(), shared],
+             ["get", "post", "get", "patch", "get"]),
+        ):
+            with self.subTest(methods=methods):
+                self.request.reset_mock()
+                self.request.side_effect = replies
+                chapters = [("One", "one.mp3"), ("Two", "two.mp3")]
+                with patch.object(upload_book, "prepare_lessons", return_value=chapters), \
+                        patch("builtins.open", return_value=io.BytesIO(b"audio")), \
+                        self.assertRaisesRegex(ValueError, "private"):
+                    upload_book.upload_lessons(42, None, [], [])
+                self.assertEqual(
+                    [c.kwargs["method"].lower() for c in self.request.call_args_list], methods
+                )
+
+    def test_shared_course_stops_next_podcast_chunk_or_eli_chapter(self):
+        private = reply(id=42, status="private")
+        shared = reply(id=42, status="shared")
+        with TemporaryDirectory() as temp, patch("builtins.print"):
+            root = Path(temp)
+            (root / f"{root.name}.json").write_text(
+                '{"title":"Sample","detail":"Test","level":"Beginner 1"}'
+            )
+            for name in ("one.mp3", "two.mp3"):
+                (root / name).write_bytes(b"audio")
+            audio = MagicMock()
+            audio.__len__.return_value = 600001
+            for eli in (False, True):
+                self.request.reset_mock()
+                self.request.side_effect = ([private] if eli else []) + [
+                    private, reply(id=7), shared,
+                ]
+                with self.assertRaisesRegex(ValueError, "private"):
+                    if eli:
+                        upload_eligradedreaders.upload(root)
+                    else:
+                        upload_podcast.processing_without_transcript("one.mp3", 42, audio=audio)
+                methods = [c.kwargs["method"].lower() for c in self.request.call_args_list]
+                self.assertEqual(methods, (["post"] if eli else []) + ["get", "post", "get"])
+
     def test_private_multipart_imports(self):
         os.environ["status"] = "private"
         podcast = upload_podcast_cmd.create_collections("Test", "", [], "Beginner 1", "")
@@ -136,7 +212,7 @@ class UploadPolicyTests(unittest.TestCase):
         self.assertEqual(imports[0]["collection"], str(podcast))
         self.assertEqual(imports[2]["file"][0], "episode.en.srt")
         checks = [r for r in requests if r["method"].lower() == "get"]
-        self.assertEqual(len(checks), 2)
+        self.assertEqual(len(checks), 4)
         for check in checks:
             self.assertEqual(check["url"], "https://www.lingq.com/api/v3/en/collections/42/")
             self.assertEqual(check["headers"]["Authorization"], SETTINGS["APIKey"])

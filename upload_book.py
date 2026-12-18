@@ -23,7 +23,7 @@ from update_lesson import update_metadata
 from upload_history import (
     checked_request, media_snapshot, post_create, safe_label, upload_attempt, upload_media,
 )
-from upload_policy import UploadValidationError, upload_status
+from upload_policy import UploadValidationError, upload_status, verify_private_collection
 
 # Configure logging
 logging.basicConfig(
@@ -359,6 +359,7 @@ def create_collections(title, description, tags, level, sourceURL, *, attempt=No
 
 def upload_cover(cover_path, collectonID, *, attempt=None):
     upload_status()
+    verify_private_collection(collectonID, key)
     logger.info("Uploading cover image to collection")
     with upload_media(attempt, 0, "cover", cover_path) as cover:
         m = MultipartEncoder([("image", (basename(cover_path), cover, "image/jpg"))])
@@ -500,6 +501,7 @@ def _upload_prepared(collectionID, lessons, cover, attempt):
         h = {"Authorization": key, "Content-Type": "application/json"}
         # Use v3 API endpoint (v2 is obsolete for POST)
         lesson_endpoint = postAddress.replace("/v2/", "/v3/")
+        verify_private_collection(collectionID, key)
         lesson_id = post_create(
             lesson_endpoint, attempt=attempt, position=idx, json=body, headers=h
         )
@@ -516,6 +518,7 @@ def _upload_prepared(collectionID, lessons, cover, attempt):
                 body.append(("image", (basename(cover[0]), image, "image/jpg")))
 
             m = MultipartEncoder(body)
+            verify_private_collection(collectionID, key)
             if attempt is not None:
                 attempt.audio(idx, "uncertain")
             checked_request(

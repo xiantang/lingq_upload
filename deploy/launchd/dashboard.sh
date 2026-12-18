@@ -36,12 +36,21 @@ case ${1:-} in
       plutil -insert EnvironmentVariables -dictionary "$temp"
       plutil -insert EnvironmentVariables.LINGQ_MEDIA_ROOT -string "$LINGQ_MEDIA_ROOT" "$temp"
     fi
+    next=3
     if [[ -n ${TAILSCALE_IP:-} || -n ${TAILSCALE_PEER:-} ]]; then
       [[ -n ${TAILSCALE_IP:-} && -n ${TAILSCALE_PEER:-} ]] || exit 2
       plutil -insert ProgramArguments.3 -string '-tailscale-ip' "$temp"
       plutil -insert ProgramArguments.4 -string "$TAILSCALE_IP" "$temp"
       plutil -insert ProgramArguments.5 -string '-peer' "$temp"
       plutil -insert ProgramArguments.6 -string "$TAILSCALE_PEER" "$temp"
+      next=7
+    fi
+    reviews="$dir/discovery-reviews"
+    if [[ -e $reviews || -L $reviews ]]; then
+      [[ -d $reviews && -O $reviews && ! -L $reviews ]] ||
+          { print -u2 'Expected an owned review directory without a symlink'; exit 2; }
+      plutil -insert ProgramArguments.$next -string '-review' "$temp"
+      plutil -insert ProgramArguments.$((next+1)) -string "$reviews" "$temp"
     fi
     plutil -insert KeepAlive -bool true "$temp"
     plutil -insert ThrottleInterval -integer 30 "$temp"

@@ -128,7 +128,9 @@ func TestDashboard(t *testing.T) {
 	check("/courses/1", 200, "上传记录 · 2 次", "2024-01-01 19:03", "最近需核对", "attempt-2")
 	check("/uploads?outcome=failed&from=2024-02-02&to=2024-02-02", 200, "Unlinked", "共 1 次上传")
 	if os.Getenv("LINGQ_BROWSER_TEST") == "1" {
-		server := httptest.NewServer(handler)
+		dir := t.TempDir()
+		discoveryFixture(t, db, dir)
+		server := httptest.NewServer(dashboard.New(db, Handler(db, dir)))
 		defer server.Close()
 		cmd := exec.Command("node", "browser-test.mjs", server.URL)
 		if out, err := cmd.CombinedOutput(); err != nil {

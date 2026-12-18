@@ -89,7 +89,7 @@ class UploadHistoryTests(unittest.TestCase):
     def test_book_commits_each_confirmed_id_before_next_request(self):
         book = self.book()
         replies = iter([
-            self.profile, response(id=42), response(id=73), response(),
+            self.profile, self.private, self.private, response(id=73), self.private, response(),
             response(), response(), response(),
         ])
         snapshots = []
@@ -104,7 +104,7 @@ class UploadHistoryTests(unittest.TestCase):
         self.assertEqual(snapshots[0], [])
         self.assertIsNone(snapshots[1][0]["course_id"])
         self.assertEqual(snapshots[2][0]["course_id"], 42)
-        self.assertEqual(json.loads(snapshots[3][0]["lesson_ids"]), [73])
+        self.assertEqual(json.loads(snapshots[4][0]["lesson_ids"]), [73])
         self.assertTrue(all(s[0]["outcome"] == "running" for s in snapshots[1:]))
         row, = self.rows()
         self.assertEqual(row["account_id"], 11)
@@ -126,7 +126,7 @@ class UploadHistoryTests(unittest.TestCase):
         self.assertEqual(first["timeout"], 30)
         calls = [c.kwargs for c in self.request.call_args_list]
         self.assertEqual(calls[1]["json"]["sourceURL"], "")
-        self.assertEqual([c["json"]["ids"] for c in calls[4:6]], [[73], [73]])
+        self.assertEqual([c["json"]["ids"] for c in calls[6:8]], [[73], [73]])
         self.assertTrue(calls[-1]["url"].endswith("/lessons/73/genaudio/"))
         for call in calls:
             self.assertFalse(call["allow_redirects"])
@@ -186,10 +186,10 @@ class UploadHistoryTests(unittest.TestCase):
         del os.environ["LINGQ_ANALYTICS_DB"]
         book = self.book()
         (self.directory / "cover.jpg").write_bytes(b"image")
-        # Course, cover, lesson, audio, tags, level, timestamp.
-        success = [response(id=42), response(), response(id=73), response(),
-                   response(), response(), response()]
-        for idx, status in enumerate([403, 500, 302, 400, 206, 503, 207]):
+        # A private detail read precedes each cover, lesson and audio write.
+        success = [self.private, self.private, response(), self.private, response(id=73),
+                   self.private, response(), response(), response(), response()]
+        for idx, status in zip((0, 2, 4, 6, 7, 8, 9), (403, 500, 302, 400, 206, 503, 207)):
             with self.subTest(step=idx):
                 self.request.reset_mock()
                 self.request.side_effect = success[:idx] + [response(
@@ -206,7 +206,8 @@ class UploadHistoryTests(unittest.TestCase):
 
     def test_metadata_failure_preserves_only_confirmed_ids(self):
         self.request.side_effect = [
-            self.profile, response(id=42), response(id=73), response(), response(206)
+            self.profile, self.private, self.private, response(id=73), self.private,
+            response(), response(206),
         ]
         with self.assertLogs(upload_book.logger, level="ERROR"):
             with self.assertRaisesRegex(RuntimeError, "uncertain"):
@@ -288,7 +289,8 @@ class UploadHistoryTests(unittest.TestCase):
 
     def test_podcast_chunks_keep_partial_ids_after_interruption(self):
         self.request.side_effect = [
-            self.profile, response(id=42), self.private, response(id=73), KeyboardInterrupt(),
+            self.profile, self.private, self.private, response(id=73), self.private,
+            KeyboardInterrupt(),
         ]
         self.audio.__len__.return_value = 600001
         with self.assertRaises(KeyboardInterrupt), patch("builtins.print"):
@@ -341,7 +343,7 @@ class UploadHistoryTests(unittest.TestCase):
             '{"title":"Sample","detail":"Private","level":"Beginner 1"}'
         )
         (self.directory / "sample.mp3").write_bytes(b"audio")
-        self.request.side_effect = [self.profile, response(id=42), response(403)]
+        self.request.side_effect = [self.profile, self.private, self.private, response(403)]
         with self.assertRaisesRegex(RuntimeError, "uncertain"):
             upload_eligradedreaders.upload(self.directory)
         row, = self.rows()
@@ -352,10 +354,10 @@ class UploadHistoryTests(unittest.TestCase):
 
     def test_disabled_history_needs_no_profile_or_database_but_requires_an_id(self):
         del os.environ["LINGQ_ANALYTICS_DB"]
-        self.request.side_effect = [response(id=42), self.private, response()]
+        self.request.side_effect = [self.private, self.private, response()]
         with self.assertRaisesRegex(RuntimeError, "Invalid response"):
             self.new_podcast()
-        self.request.side_effect = [response(id=42), self.private, response(id=73)]
+        self.request.side_effect = [self.private, self.private, response(id=73)]
         with patch("builtins.print"):
             self.new_podcast()
         self.assertEqual(self.rows(), [])

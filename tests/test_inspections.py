@@ -55,7 +55,18 @@ class InspectionTests(unittest.TestCase):
             doc = Mock(content=f"<h2>Chapter {i}</h2><p>Private prose {i}</p>")
             doc.get_name.return_value = f"{i}.html"
             docs.append(doc)
-        self.http.side_effect = [reply(id=10), course_reply or reply(id=12), reply()] + replies
+        private = reply(id=12, status="private")
+        writes = iter([reply(id=10), course_reply or private, reply()] + replies)
+
+        def respond(**request):
+            if request["method"].lower() == "get" and request["url"].endswith("/collections/12/"):
+                return private
+            result = next(writes)
+            if isinstance(result, BaseException):
+                raise result
+            return result
+
+        self.http.side_effect = respond
         with patch.object(upload_book.epub, "read_epub") as read:
             read.return_value.get_items_of_type.return_value = docs
             with patch("sys.argv", ["book", str(self.book)]), self.assertLogs(level="INFO"):
@@ -91,7 +102,7 @@ class InspectionTests(unittest.TestCase):
             replacement = self.book / "replacement"
             replacement.write_bytes(b"x" * len(original))
             replacement.replace(self.book / filename)
-            return {"id": 12}
+            return {"id": 12, "status": "private"}
 
         course = reply()
         course.json.side_effect = replace_after_hashing

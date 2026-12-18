@@ -137,6 +137,49 @@ func TestReportGates(t *testing.T) {
 	}
 }
 
+func TestReportCatalogEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		status              string
+		match, missingQuery bool
+		want                string
+	}{
+		{"clear", false, false, "clear"},
+		{"clear", false, true, "unknown"},
+		{"clear", true, false, "possible"},
+		{"unknown", true, true, "possible"},
+		{"possible", false, false, "possible"},
+		{"duplicate", true, false, "duplicate"},
+	} {
+		t.Run(tc.status+"-to-"+tc.want, func(t *testing.T) {
+			book, audio, doc := reviewedPair(t, "11", "100")
+			cat := &doc.Candidate.Catalog
+			cat.Status = tc.status
+			if tc.match {
+				cat.Matches = []string{"private-match-123"}
+			}
+			if tc.missingQuery {
+				cat.Query = ""
+			}
+			before := Score(*doc.Candidate, scoreTime)
+			got, err := Build([]discovery.Entry{book, audio}, []candidate.Document{doc}, scoreTime)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows := append(append(got.Ranked, got.Incomplete...), got.Blocked...)
+			if len(rows) != 1 || rows[0].CatalogStatus != tc.want || cat.Status != tc.status {
+				t.Fatalf("incorrect catalog conclusion for %s", tc.status)
+			}
+			if !reflect.DeepEqual(rows[0].Result, before) {
+				t.Fatal("catalog display changed the score or reasons")
+			}
+			raw, err := json.Marshal(got)
+			if err != nil || strings.Contains(string(raw), "private-match-123") {
+				t.Fatal("report could not be safely exported")
+			}
+		})
+	}
+}
+
 func TestReportRejectsStaleReview(t *testing.T) {
 	book, audio, doc := reviewedPair(t, "11", "100")
 	entries := []discovery.Entry{book, audio}

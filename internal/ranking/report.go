@@ -200,6 +200,12 @@ func Build(entries []discovery.Entry, reviews []candidate.Document, now time.Tim
 		}
 		row := Row{ID: p.ID, Book: source(book), Audio: source(audio), Match: m,
 			CatalogStatus: p.Catalog.Status, CEFR: p.CEFR, Quality: p.Quality, Result: Score(*p, now)}
+		// Display only the catalog conclusion supported by the scoring evidence.
+		if len(p.Catalog.Matches) > 0 && row.CatalogStatus != "duplicate" {
+			row.CatalogStatus = "possible"
+		} else if row.CatalogStatus == "clear" && slices.Contains(row.Missing, "lingq_gap") {
+			row.CatalogStatus = "unknown"
+		}
 		if p.SourceIDs.InternetArchive != "" && !slices.Contains(audio.Warnings, "archive_conflicting_ids") {
 			row.ArchiveURL = "https://archive.org/details/" + p.SourceIDs.InternetArchive
 		}
