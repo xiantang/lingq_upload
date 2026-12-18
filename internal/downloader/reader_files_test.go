@@ -84,7 +84,8 @@ func checkReaderFiles(t *testing.T, dir string, want map[string]string) {
 func TestFetchReaderFilesZip(t *testing.T) {
 	dir := t.TempDir()
 	f := readerFixture{
-		"/book/my--book": readerTestPage + `<a href="/level/elementary">A2 Elementary</a>
+		"/book/my--book": readerTestPage + `<li><a href="/level/starter">A1 starter</a></li>
+			<h3><p><a href="/level/elementary">A2 Elementary</a></p></h3>
 			<meta property="og:image" content="https://english-e-reader.net/covers/My_Book.jpg">`,
 		readerDownload + "epub": "redirect:/booklink/book.epub",
 		"/booklink/book.epub":   "PK\x03\x04sample",

@@ -171,7 +171,9 @@ func downloadReaderFiles(ctx context.Context, client *http.Client, bookURL, dir 
 			}
 		}
 	}
-	if m := readerLevel.FindStringSubmatch(page); m != nil {
+	// Lowercase level links from the navigation menu precede the actual
+	// book label. Check each link for the provider's full level spelling.
+	for _, m := range readerLevel.FindAllStringSubmatch(page, -1) {
 		if level := findFirstLevel(m[1]); level != "" {
 			b, err := json.Marshal(map[string]string{"level": mapEnglishLevel(level)})
 			if err != nil {
@@ -180,6 +182,7 @@ func downloadReaderFiles(ctx context.Context, client *http.Client, bookURL, dir 
 			if err := os.WriteFile(filepath.Join(dir, "level.json"), b, 0600); err != nil {
 				return err
 			}
+			break
 		}
 	}
 	if m := readerCover.FindStringSubmatch(page); m != nil {
