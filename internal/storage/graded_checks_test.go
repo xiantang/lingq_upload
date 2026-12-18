@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"lingq_upload/internal/candidate"
 	"lingq_upload/internal/discovery"
 )
 
@@ -200,6 +201,11 @@ func TestGradedChecksConstraints(t *testing.T) {
 		"source_url='https://english-e-reader.net/book/../book'",
 		"source_url='https://english-e-reader.net/book/-bad'",
 		"source_url='https://english-e-reader.net/book/bad-'",
+		"source_url='https://storybookscanada.ca/stories/en/006/'",
+		"source_url='https://storybookscanada.ca/stories/en/0006'",
+		"source_url='https://storybookscanada.ca/stories/fr/0006/'",
+		"source_url='https://storybookscanada.ca/stories/en/0006/?token=secret'",
+		"source_url='https://storybookscanada.ca/stories/en/0006/' || char(0) || 'secret'",
 		"title='  '", "checked_at='2027-02-29T02:00:00.123456Z'", "checked_at='2027-01-01T00:00:00Z'",
 		"checked_at='2027-01-01T00:00:00.123456+08:00'", "result='clear'", "result='incomplete'",
 		"public_course_id=NULL", "public_course_id=-1", "public_lesson_id=0", "public_lesson_id='text'",
@@ -208,4 +214,66 @@ func TestGradedChecksConstraints(t *testing.T) {
 			t.Errorf("accepted %s", assignment)
 		}
 	}
+}
+
+func TestGradedChecksUpgrade(t *testing.T) {
+	db := openTestStore(t)
+	old, err := scripts.ReadFile("migrations/016_graded_checks.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkSQL(t, db, "DROP TABLE graded_catalog_checks;\n"+string(old)+`
+PRAGMA user_version=16;
+INSERT INTO graded_catalog_checks VALUES
+    ('https://english-e-reader.net/book/sea', 'Old', '2026-01-01T00:00:00.123456Z', 'match', 11, 13),
+    ('https://english-e-reader.net/book/sea', 'New', '2026-01-02T00:00:00.123456Z', 'no_match', NULL, NULL);
+`, "")
+	if err := db.migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	checkSQL(t, db, `SELECT * FROM graded_catalog_checks ORDER BY checked_at; PRAGMA integrity_check;`,
+		"https://english-e-reader.net/book/sea|Old|2026-01-01T00:00:00.123456Z|match|11|13\n"+
+			"https://english-e-reader.net/book/sea|New|2026-01-02T00:00:00.123456Z|no_match||\nok")
+}
+
+func TestGradedChecksStorybook(t *testing.T) {
+	db := openTestStore(t)
+	ctx := context.Background()
+	const id = "storybookscanada:en:0006"
+	const link = "https://storybookscanada.ca/stories/en/0006/"
+	const checked = "2026-01-01T00:00:00.123456Z"
+	entry := discovery.Entry{
+		Source: "storybookscanada", WorkID: id, EditionID: id, SourceURL: link, RetrievedAt: time.Unix(1700000000, 0),
+		Storybook: &discovery.StorybookMetadata{Level: 2},
+		Document: candidate.Document{Title: "Sea", Author: "Writer", SourceURL: link, Source: "Storybooks Canada",
+			Candidate: &candidate.Candidate{Version: 1, ID: id, Visibility: "private"}},
+	}
+	if err := db.ImportDiscovery(ctx, []discovery.Entry{entry}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Import(ctx, Batch{AccountID: 1, RunID: "one", Status: "complete", CatalogLanguage: "en",
+		ObservedAt: entry.RetrievedAt,
+		Courses:    []Course{{ID: 11, Language: "en", Visibility: "private"}},
+		Lessons:    []Lesson{{ID: 111, CourseID: 11, Visibility: "private"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	checkSQL(t, db, `
+INSERT INTO graded_catalog_checks VALUES ('https://storybookscanada.ca/stories/en/0006/',
+    'Sea','2026-01-01T00:00:00.123456Z','match',7,8);
+INSERT INTO upload_attempts(account_id,attempt_id,language,course_id,title,source,visibility,started_at,finished_at,outcome)
+    VALUES (1,'a','en',11,'Sea','Storybooks Canada','private','2026-01-01T12:00:00Z','2026-01-01T12:01:00Z','succeeded');
+INSERT INTO upload_materials VALUES (1,'a',0,'epub','story.epub','storybookscanada-0006/story.epub',lower(hex(zeroblob(32))));
+INSERT INTO upload_chapters(account_id,attempt_id,position,lesson_id,audio_state)
+    VALUES (1,'a',1,111,'confirmed');`, "")
+	want := GradedCheck{Title: "Sea", Result: "match", CheckedAt: checked, PublicCourseID: 7, PublicLessonID: 8, PrivateCourseID: 11}
+	expectGradedChecks(t, db, map[string]GradedCheck{link: want})
+	want.PrivateCourseID = 0
+	for _, folder := range []string{"storybookscanada-00060", "other/storybookscanada-0006", "storybookscanada-0006/..", "0006"} {
+		checkSQL(t, db, "UPDATE upload_materials SET relative_path='"+folder+"/story.epub';", "")
+		expectGradedChecks(t, db, map[string]GradedCheck{link: want})
+	}
+	checkSQL(t, db, `UPDATE upload_materials SET relative_path='storybookscanada-0006/story.epub';
+		UPDATE upload_attempts SET source='English-e-reader';`, "")
+	expectGradedChecks(t, db, map[string]GradedCheck{link: want})
 }

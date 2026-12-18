@@ -75,6 +75,9 @@ func (p page) ListPath() string {
 
 func (p page) PageURL(n int) string {
 	q := url.Values{"page": {strconv.Itoa(n)}, "page_size": {strconv.Itoa(p.PageSize)}}
+	if p.Section == "/lessons" && p.MissingAudioOnly {
+		q.Set("audio", "missing")
+	}
 	f := p.Filters
 	for k, v := range map[string]string{"q": f.Query, "visibility": f.Visibility, "source": f.Source,
 		"outcome": f.Outcome, "from": f.From, "to": f.To} {

@@ -21,6 +21,8 @@ import (
 
 type publishView struct {
 	Reader                                                      *publishing.Reader
+	Audio                                                       *publishing.AudioLesson
+	AudioToken                                                  string
 	HasAudio, HasCover                                          bool
 	Shareable                                                   bool
 	Books                                                       []publishing.Book
@@ -112,6 +114,20 @@ func (h *publishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g := grant{peer: peer, account: account, action: path}
+	if !post && path == "/publish/voice/kokoro.mp3" && r.URL.RawQuery == "" {
+		sample, err := h.service.VoiceSample()
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "audio/mpeg")
+		http.ServeContent(w, r, "sample.mp3", time.Time{}, bytes.NewReader(sample))
+		return
+	}
+	if strings.HasPrefix(path, "/publish/audio/") {
+		h.audio(w, r, g, h.service)
+		return
+	}
 	if strings.HasPrefix(path, "/publish/reader/") {
 		h.reader(w, r, g)
 		return
@@ -327,6 +343,10 @@ func (h *publishHandler) stage(w http.ResponseWriter, r *http.Request, g grant) 
 		return
 	}
 	book, err := publishing.ReceiveBook(h.service.Root(), mr)
+	if err == publishing.ErrStorybookFolder {
+		http.Error(w, "请在资源发现的 Storybooks Canada 列表中选择故事，点击上传课程。", 400)
+		return
+	}
 	if err != nil {
 		http.Error(w, "请核对文件类型、大小和书籍信息后重新选择。", 400)
 		return

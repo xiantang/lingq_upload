@@ -102,6 +102,48 @@ class DashboardUploadTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT outcome FROM upload_attempts").fetchall(),
                          [("succeeded",)])
 
+    def test_storybook_preserves_credit_and_one_private_lesson(self):
+        book = self.book.rename(self.root / "storybookscanada-0006")
+        link = "https://storybookscanada.ca/stories/en/0006/"
+        title = "Rain & Sun"
+        credit = f"{title} by Test Writer\nStorybooks Canada · {link}\nRead by A Reader"
+        metadata = {"title": title, "author": "Test Writer", "description": credit,
+                    "source": "Storybooks Canada", "sourceURL": link, "status": "shared"}
+        args = [str(book), "9"]
+        for override in ({"sourceURL": link.replace("0006", "0007")},
+                         {"source_url": link + "?token=secret"}, {"description": ""}):
+            (book / "metadata.json").write_text(json.dumps({**metadata, **override}))
+            self.assertEqual(worker.run(args), ("invalid", 0))
+        self.transport.assert_not_called()
+        (book / "metadata.json").write_text(json.dumps(metadata))
+        with patch.dict(os.environ, {"status": "shared"}):
+            self.assertEqual(worker.run(args), ("invalid", 0))
+        self.transport.assert_not_called()
+        self.db.execute("""
+            INSERT INTO discovery_history(candidate_id, retrieved_at, entry)
+            VALUES ('story', '2026-01-01T00:00:00Z', ?)
+        """, (json.dumps({"source": "storybookscanada", "source_url": link,
+                          "work_id": "story", "edition_id": "story",
+                          "metadata": {"title": title, "candidate": {"id": "story"}}}),))
+        self.db.commit()
+
+        self.public["results"] = [{"type": "collection", "title": title, "status": "shared", "id": 25}]
+        self.assertEqual(worker.run(args), ("duplicate", 0))
+        self.assertEqual(self.writes, [])
+        checks = "SELECT source_url,title,result,public_course_id FROM graded_catalog_checks"
+        self.assertEqual(self.db.execute(checks).fetchall(), [(link, title, "match", 25)])
+        self.public["results"] = []
+        self.assertEqual(worker.run(args), ("private", 10))
+        self.assertEqual(self.db.execute(checks).fetchall(), [(link, title, "no_match", None)])
+        course, lesson = [call.kwargs["json"] for call in self.transport.call_args_list
+                          if call.kwargs["url"] in (worker._COLLECTIONS, worker._LESSONS)]
+        self.assertEqual((course["title"], lesson["title"]), (title, title))
+        self.assertEqual((course["description"], course["sourceURL"]), (credit, link))
+        self.assertEqual(self.db.execute("""
+            SELECT source,relative_path FROM upload_attempts JOIN upload_materials
+            USING(account_id,attempt_id) WHERE outcome='succeeded' AND kind='epub'
+        """).fetchall(), [("Storybooks Canada", "storybookscanada-0006/story.epub")])
+
     def test_wrong_account_or_existing_title_stops_without_writes(self):
         self.profile = 11
         self.assertEqual(worker.run(self.args), ("invalid", 0))

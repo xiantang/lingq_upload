@@ -22,6 +22,13 @@ _WEB = "https://www.lingq.com/en/learn/en/web"
 _MAX_PAGES = 10
 _LEVEL = re.compile(r"\s*\([ABC][12]\+?\)$", re.I)
 _BOOK = re.compile(r"https://english-e-reader\.net/book/([a-z0-9]+(?:-+[a-z0-9]+)*)")
+_STORY = re.compile(r"https://storybookscanada\.ca/stories/en/([0-9]{4})/")
+
+
+def storybook_slug(source_url):
+    """Return the exact staging folder for a canonical English story URL."""
+    match = _STORY.fullmatch(source_url) if isinstance(source_url, str) else None
+    return f"storybookscanada-{match[1]}" if match else None
 
 
 def _valid_id(value):
@@ -192,18 +199,19 @@ def check_public_title(key: str, title: str, *, aliases=()) -> PublicCheck:
 
 
 def _latest_book(db, source_url):
+    provider = "storybookscanada" if storybook_slug(source_url) else "englishereader"
     row = db.execute("""
         SELECT entry ->> '$.metadata.title' FROM discovery_history
-        WHERE source = 'englishereader' AND entry ->> '$.source_url' = ?
+        WHERE source = ? AND entry ->> '$.source_url' = ?
         ORDER BY retrieved_at DESC, snapshot_id DESC LIMIT 1
-    """, (source_url,)).fetchone()
+    """, (provider, source_url)).fetchone()
     return row[0] if row else None
 
 
 def save_public_check(db_path, source_url, title, check: PublicCheck, *, aliases=()) -> bool:
     """Upsert only a known book, using its discovery title instead of uploader metadata."""
     book = _BOOK.fullmatch(source_url) if isinstance(source_url, str) else None
-    if not book or len(book[1]) > 255:
+    if not storybook_slug(source_url) and (not book or len(book[1]) > 255):
         return False
     if not isinstance(check, PublicCheck):
         raise ValueError("Expected a public catalog result.")
@@ -277,13 +285,15 @@ def main(argv=None):
 
     load_dotenv()
     parser = argparse.ArgumentParser(description=main.__doc__)
-    parser.add_argument("--book", required=True, help="English e-Reader book slug")
+    parser.add_argument("--book", required=True, help="English e-Reader slug or storybookscanada-####")
     parser.add_argument("--db", default=os.getenv("LINGQ_ANALYTICS_DB") or ".lingq/analytics.sqlite")
     parser.add_argument("--search-title", action="append", default=[])
     args = parser.parse_args(argv)
-    source = "https://english-e-reader.net/book/" + args.book
-    if not _BOOK.fullmatch(source) or len(args.book) > 255:
-        parser.error("Expected an English e-Reader slug.")
+    story = re.fullmatch(r"storybookscanada-([0-9]{4})", args.book)
+    source = (f"https://storybookscanada.ca/stories/en/{story[1]}/" if story
+              else "https://english-e-reader.net/book/" + args.book)
+    if not story and (not _BOOK.fullmatch(source) or len(args.book) > 255):
+        parser.error("Expected an English e-Reader slug or storybookscanada-####.")
     key = os.getenv("APIKey", "")
     if not key.strip():
         parser.error("APIKey is required to check the LingQ library.")

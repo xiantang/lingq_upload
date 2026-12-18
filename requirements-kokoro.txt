@@ -1,0 +1,2 @@
+# Install with Python 3.11–3.13 in the separate speech environment.
+kokoro-onnx==0.6.1

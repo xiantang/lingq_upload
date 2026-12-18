@@ -225,6 +225,8 @@ def book_source(data):
         if field == "source" and not url.scheme and not any(c in label for c in "/\\?#"):
             if label.casefold() in ("english-e-reader", "english-e-reader.net"):
                 return "English-e-reader"
+            if label.casefold() == "storybooks canada":
+                return "Storybooks Canada"
             return label
     if str(data.get("title", "")).strip().casefold().endswith(" - english-e-reader"):
         return "English-e-reader"
@@ -258,7 +260,18 @@ def load_metadata(metadata_path, overrides=None):
     }
     if not isinstance(metadata["title"], str) or not metadata["title"].strip():
         raise ValueError("metadata.json missing required field: 'title'")
-    if metadata["source"] == "English-e-reader":
+    if metadata["source"] == "Storybooks Canada":
+        url = data.get("sourceURL") or data.get("source_url")
+        folder = basename(os.path.dirname(os.path.abspath(metadata_path)))
+        if (lingq_catalog.storybook_slug(url) != folder
+                or data.get("source_url", url) != url):
+            raise ValueError("Storybooks Canada requires a matching English story URL and folder.")
+        if not isinstance(metadata["description"], str) or not metadata["description"].strip():
+            raise ValueError("Storybooks Canada requires an attribution description.")
+        if overrides and overrides.get("title") and overrides["title"] != metadata["title"]:
+            raise ValueError("Keep the original Storybooks Canada title.")
+        metadata["catalog_url"] = url
+    elif metadata["source"] == "English-e-reader":
         if "lesson_headings" in data:
             metadata["lesson_headings"] = data["lesson_headings"]
         # Legacy downloads use the book slug as the directory name.
@@ -605,7 +618,11 @@ def main(argv=None, *, dashboard=None):
             book = epub.read_epub(files["epub"])
         lessons = prepare_lessons(book, files["mp3s"], headings=headings)
         titles = None
-        if dashboard is not None and "lesson_headings" in metadata:
+        if metadata["source"] == "Storybooks Canada":
+            if len(lessons) != 1:
+                raise ValueError("A Storybooks Canada story must contain exactly one lesson.")
+            titles = [metadata["title"]]
+        elif dashboard is not None and "lesson_headings" in metadata:
             labels = metadata["lesson_headings"]
             if not isinstance(labels, list) or len(labels) != len(lessons) or any(
                 not isinstance(label, str) or len(label) > 120
@@ -640,6 +657,8 @@ def main(argv=None, *, dashboard=None):
         tags = metadata['tags']
         source = metadata["source"]
         source_url = "https://english-e-reader.net" if source == "English-e-reader" else ""
+        if source == "Storybooks Canada":
+            source_url = metadata["catalog_url"]
 
         def admit(attempt):
             if dashboard is not None:

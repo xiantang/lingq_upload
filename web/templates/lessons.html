@@ -11,9 +11,13 @@
 <option value="private" {{if eq .Filters.Visibility "private"}}selected{{end}}>私密</option>
 <option value="other" {{if eq .Filters.Visibility "other"}}selected{{end}}>其他（含未知）</option>
 </select>
+<select aria-label="课时音频" name="audio">
+<option value="">全部音频状态</option>
+<option value="missing" {{if .MissingAudioOnly}}selected{{end}}>私密 · 缺少音频</option>
+</select>
 <input type="hidden" name="page_size" value="{{.PageSize}}">
 <button type="submit">筛选</button>
-{{if .Filters.Filtered}}<a class="link" href="/lessons">清除</a>{{end}}
+{{if or .Filters.Filtered .MissingAudioOnly}}<a class="link" href="/lessons">清除</a>{{end}}
 </form>
 {{if .LessonRows}}
 <table aria-label="课时列表" class="library-table">
@@ -22,12 +26,12 @@
 <tr><td>
 <a class="title" href="/courses/{{.CourseID}}#lesson-{{.ID}}">{{if .Position}}<span class="position">{{.Position}}</span>{{end}}{{or .Title "未命名课时"}}</a>
 <small><a class="link" href="/courses/{{.CourseID}}">{{or .CourseTitle "未命名课程"}}</a></small>
-<small class="item-links">ID {{.ID}} {{template "lingq-reader" .ID}}</small>
+<small class="item-links">ID {{.ID}} {{template "lingq-reader" .ID}}{{if and $.CanPublish .MissingAudio}} {{template "audio-link" .}}{{end}}</small>
 </td><td>{{template "badge" .Visibility}}</td><td class="compact">{{duration .Duration}}</td>
 <td class="optional">{{or .RemoteDate "—"}}</td><td>{{num .Views}}</td></tr>
 {{end}}</tbody></table>
 {{else}}<div class="info text-center">{{if .Overview.ObservedAt}}没有符合条件的课时{{else}}还没有完整快照。请先运行 <code>analytics sync</code>。{{end}}</div>{{end}}
 {{template "pagination" .}}
 </section>
-<p class="note mt-4">课时与课程的可见状态可能不同。这里按课时状态筛选，浏览量为最近完整同步时的累计值。</p>
+<p class="note mt-4">{{if .MissingAudioOnly}}仅显示课程和课时均为私密、最近同步时音频时长为 0 的课时。{{else}}课时与课程的可见状态可能不同。这里按课时状态筛选。{{end}}浏览量为最近完整同步时的累计值。</p>
 {{end}}

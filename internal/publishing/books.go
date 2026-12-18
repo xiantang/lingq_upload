@@ -35,6 +35,9 @@ const (
 
 var errInvalidBook = errors.New("invalid or unavailable book")
 
+// ErrStorybookFolder directs manual uploads to the source-bound preparation flow.
+var ErrStorybookFolder = errors.New("use discovery to prepare Storybooks Canada")
+
 // Book is a prepared upload choice. An ID is not a path or an authorization.
 type Book struct {
 	ID, Title string
@@ -194,6 +197,16 @@ func inspectBook(dir string, validate bool) (Book, error) {
 					utf8.RuneCountInString(book.Title) > 512 {
 					return Book{}, errInvalidBook
 				}
+				// Storybooks history and duplicate checks rely on a canonical
+				// folder. Only the discovery worker stages it before renaming.
+				var source, ref string
+				if json.Unmarshal(meta["source"], &source) == nil && strings.EqualFold(strings.TrimSpace(source), "Storybooks Canada") &&
+					!strings.HasPrefix(filepath.Base(dir), ".incoming-") {
+					provider, url := readerSource(filepath.Base(dir))
+					if provider != "storybookscanada" || json.Unmarshal(meta["sourceURL"], &ref) != nil || url != ref {
+						return Book{}, ErrStorybookFolder
+					}
+				}
 				var tags []string
 				if raw, ok := meta["tags"]; ok && json.Unmarshal(raw, &tags) != nil {
 					return Book{}, errInvalidBook
@@ -232,7 +245,7 @@ func ReceiveBook(root string, reader *multipart.Reader) (Book, error) {
 	if err != nil || reader == nil {
 		return Book{}, errInvalidBook
 	}
-	tmp, err := os.MkdirTemp(root, ".incoming-")
+	tmp, err := os.MkdirTemp(root, ".browser-")
 	if err != nil {
 		return Book{}, errInvalidBook
 	}

@@ -22,8 +22,8 @@ under `/jobs`. Anyone with dashboard access can read the evidence details.
 
 ## Discover books and recordings
 
-Search the [Gutenberg catalog](docs/gutenberg.md), [LibriVox](docs/librivox.md)
-and English e-Reader without a LingQ API key. These examples store results
+Search the [Gutenberg catalog](docs/gutenberg.md), [LibriVox](docs/librivox.md),
+English e-Reader and [Storybooks Canada](docs/storybookscanada.md) without a LingQ API key. These examples store results
 in a private local database. [Back up](docs/backup.md) an existing database
 before upgrading.
 
@@ -34,6 +34,7 @@ go run ./cmd/analytics init -db "$db"
 go run ./cmd/discover gutenberg -limit 5 -db "$db"
 go run ./cmd/discover librivox -title Alice -limit 3 -db "$db"
 go run ./cmd/discover englishereader -limit 100 -db "$db"
+go run ./cmd/discover storybookscanada -limit 5 -db "$db"
 go run ./cmd/discover list -db "$db"
 ```
 

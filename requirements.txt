@@ -1,3 +1,4 @@
+# Optional offline narration has its own Python environment in requirements-kokoro.txt.
 audioop-lts; python_version >= "3.13"
 beautifulsoup4
 ebooklib

@@ -28,7 +28,7 @@ func main() {
 	}
 }
 
-const usage = "usage: discover gutenberg|librivox|englishereader|archive|import|list|history|metadata|match|pair|rank [flags]"
+const usage = "usage: discover gutenberg|librivox|englishereader|storybookscanada|archive|import|list|history|metadata|match|pair|rank [flags]"
 
 func run(ctx context.Context, args []string, out io.Writer, client *http.Client, now time.Time) error {
 	if len(args) == 0 {
@@ -49,6 +49,8 @@ func run(ctx context.Context, args []string, out io.Writer, client *http.Client,
 		flags.BoolVar(&offline, "offline", false, "read the saved chart without network enrichment")
 		flags.StringVar(&retrieved, "retrieved", "", "saved chart retrieval time in RFC3339 (default file modification time)")
 		flags.IntVar(&limit, "limit", 0, "maximum books, 1-100 (default 5 online or 100 offline)")
+	case "storybookscanada":
+		flags.IntVar(&limit, "limit", 40, "maximum English stories, 1-100")
 	case "englishereader":
 		flags.StringVar(&file, "file", "", "read a saved English e-Reader sitemap XML offline")
 		flags.IntVar(&limit, "limit", 100, "maximum graded books, 1-100")
@@ -58,7 +60,7 @@ func run(ctx context.Context, args []string, out io.Writer, client *http.Client,
 	case "import":
 		flags.StringVar(&file, "file", "", "JSON array from a prior discovery command")
 	case "list":
-		flags.StringVar(&source, "source", "", "gutenberg, librivox or englishereader (default all)")
+		flags.StringVar(&source, "source", "", "gutenberg, librivox, englishereader or storybookscanada (default all)")
 	case "history", "metadata":
 		flags.StringVar(&id, "id", "", "stable candidate ID")
 	case "archive":
@@ -76,7 +78,7 @@ func run(ctx context.Context, args []string, out io.Writer, client *http.Client,
 	default:
 		return errors.New(usage)
 	}
-	fetching := command == "gutenberg" || command == "librivox" || command == "englishereader"
+	fetching := command == "gutenberg" || command == "librivox" || discovery.IsGradedSource(command)
 	if fetching {
 		flags.StringVar(&dbPath, "db", "", "also save results to this SQLite database")
 	} else {
@@ -147,6 +149,8 @@ func run(ctx context.Context, args []string, out io.Writer, client *http.Client,
 				entries[i].EnrichedAt = &enriched
 			}
 		}
+	case "storybookscanada":
+		entries, err = discovery.StorybooksCanada(ctx, client, limit, now.UTC())
 	case "englishereader":
 		var xmlData []byte
 		at := now.UTC()
@@ -188,7 +192,7 @@ func run(ctx context.Context, args []string, out io.Writer, client *http.Client,
 		if command != "list" && strings.TrimSpace(id) == "" {
 			return errors.New("provide an -id")
 		}
-		if source != "" && source != "gutenberg" && source != "librivox" && source != "englishereader" {
+		if source != "" && source != "gutenberg" && source != "librivox" && !discovery.IsGradedSource(source) {
 			return errors.New("unknown source")
 		}
 		db, openErr := storage.OpenReadOnly(ctx, dbPath)

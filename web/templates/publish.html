@@ -1,5 +1,5 @@
 {{define "publish"}}
-{{if .Reader}}{{template "reader" .}}{{else}}
+{{if .Audio}}{{template "audio" .}}{{else if .Reader}}{{template "reader" .}}{{else}}
 <div class="publish">
 {{if .Course.ID}}
 <a class="link" href="/courses/{{.Course.ID}}">← 课程详情</a>
@@ -7,7 +7,7 @@
 {{else}}
 <div class="report-head">
 <h1>上传课程</h1>
-<a class="link" href="/uploads">查看上传记录 →</a>
+<div class="publish-row"><a class="link" href="/lessons?audio=missing">为私密课时生成音频 →</a><a class="link" href="/uploads">查看上传记录 →</a></div>
 </div>
 {{end}}
 
@@ -16,12 +16,15 @@
 <section class="card publish-job" role="status" aria-label="最近操作">
 <div class="publish-row">
 <strong>最近操作</strong>{{if gt .Job.CourseID 0}}<span>课程 {{.Job.CourseID}}</span>{{end}}
-{{if eq .Job.Target "prepare"}}<a class="link" href="/publish/reader/{{.Job.Reader}}" hx-boost="false">查看课时准备进度 →</a>{{else if .Job.Target}}<span class="badge">目标 · {{visibility .Job.Target}}</span>{{end}}
+{{if gt .Job.LessonID 0}}
+<a class="link" href="/publish/audio/{{.Job.CourseID}}/{{.Job.LessonID}}" hx-boost="false">课时 {{.Job.LessonID}} · {{template "audio-provider" .Job.Target}} 音频 →</a>
+{{else if eq .Job.Target "prepare"}}<a class="link" href="/publish/reader/{{.Job.Reader}}" hx-boost="false">查看课时准备进度 →</a>{{else if .Job.Target}}<span class="badge">目标 · {{visibility .Job.Target}}</span>{{end}}
 {{if .Job.Started}}<span class="note">{{local .Job.Started}} SGT</span>{{end}}
 </div>
 <p class="result {{.Job.State}}">{{.Job.Message}}</p>
 <div class="publish-row">
 {{if .Job.Running}}<a class="link" hx-boost="false" href="{{if .Course.ID}}/publish/course/{{.Course.ID}}{{else}}/publish{{end}}">刷新进度</a>{{end}}
+{{if gt .Job.LessonID 0}}{{template "lingq-reader" .Job.LessonID}}{{end}}
 {{if gt .Job.CourseID 0}}{{template "lingq-course" .Job.CourseID}}<a class="link" href="/courses/{{.Job.CourseID}}">课程详情 →</a>{{end}}
 </div>
 </section>

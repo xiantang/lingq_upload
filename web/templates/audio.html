@@ -1,0 +1,48 @@
+{{define "audio-provider"}}{{if eq . "lingq"}}LingQ{{else if eq . "kokoro"}}Kokoro{{end}}{{end}}
+
+{{define "audio"}}
+<div class="publish reader">
+{{with .Audio}}
+<a class="link" href="/courses/{{.Course.ID}}#lesson-{{.Lesson.ID}}" hx-boost="false">← 返回课程</a>
+<h1 class="mt-5">生成课时音频</h1>
+<section class="card publish-panel">
+<div>
+<p>{{or .Course.Title "未命名课程"}}</p>
+<h2>{{or .Lesson.Title "未命名课时"}}</h2>
+</div>
+<div class="publish-row">
+<span class="badge">私密（Private）</span><span>课时 {{.Lesson.ID}}</span>{{template "lingq-reader" .Lesson.ID}}
+</div>
+{{with $.Message}}<p role="status" class="notice">{{.}} <a class="link" href="/publish" hx-boost="false">查看进度</a></p>{{end}}
+{{with $.Job}}{{if .State}}
+<div role="status" class="notice">
+<strong>{{template "audio-provider" .Target}}</strong> · {{if .Running}}正在处理这节课的音频，完成后页面会自动刷新。{{else}}{{.Message}}{{end}}
+</div>
+{{end}}{{end}}
+{{if $.AudioToken}}
+<form action="/publish/audio/{{.Course.ID}}/{{.Lesson.ID}}" method="post" hx-boost="false" autocomplete="off">
+<input type="hidden" name="token" value="{{$.AudioToken}}">
+<fieldset>
+<legend>选择语音服务</legend>
+<div class="publish-options audio-options">
+<label>
+<input type="radio" name="provider" value="lingq" required>
+<span><strong>LingQ</strong><small>Matthew · 美式英语。由 LingQ 生成，可能需要 Premium 会员，具体以账号权限为准。</small></span>
+</label>
+<label>
+<input type="radio" name="provider" value="kokoro" {{if not .LocalReady}}disabled{{end}}>
+<span><strong>Kokoro · 本机开源语音</strong><small>Kokoro-82M · af_heart。{{if .LocalReady}}在本机内存中处理课文，将生成的 MP3 上传到 LingQ。{{else}}本机语音组件尚未就绪。{{end}}</small></span>
+</label>
+</div>
+</fieldset>
+{{if .HasSample}}<div class="publish-row"><span>试听 Kokoro · 美式英语</span>
+<audio controls preload="none" aria-label="试听 Kokoro" src="/publish/voice/kokoro.mp3"></audio></div>{{end}}
+<p>提交后会核对私密状态和现有音频。已有录音时停止，所选服务不可用时不会自动切换。</p>
+<label class="publish-confirm"><input type="checkbox" name="confirm" value="yes" required>我确认仅为这节课生成音频并添加到 LingQ，课程和课时保持私密。</label>
+<button type="submit">生成课时音频</button>
+</form>
+{{end}}
+</section>
+{{end}}
+</div>
+{{end}}

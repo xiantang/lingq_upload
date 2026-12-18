@@ -253,6 +253,24 @@ does not cancel a job. If the service stops mid-operation, verify the outcome
 on LingQ and in the upload history before trying again. To turn off writes,
 reinstall with the same listener settings and `DASHBOARD_PUBLISH=0`.
 
+### Install optional Kokoro narration
+
+Update the dashboard, publisher scripts and all database readers together.
+Back up the database, then apply schema 017 with the new analytics binary.
+Use the publisher installer above for private Storybooks Canada preparation
+and LingQ generation. For [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M),
+install FFmpeg and Python 3.11–3.13 and run the following on the Mac.
+
+```sh
+KOKORO_PYTHON=python3.13 deploy/launchd/kokoro.sh "$dir"
+```
+
+The installer creates a separate environment under `publisher/kokoro`,
+downloads the ONNX model and voices, checks both SHA-256 digests and generates
+an English sample using `af_heart`. It does not need a LingQ credential.
+Test the sample on the [audio selection page](../web/README.md#generate-lesson-audio).
+Lesson text and generated audio are kept out of job records.
+
 ### Revoke access
 
 For a lost device, revoke it in Tailscale and run

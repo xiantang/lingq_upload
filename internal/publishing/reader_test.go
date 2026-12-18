@@ -178,3 +178,45 @@ func TestReaderAudioHoldAlsoBlocksLocalUpload(t *testing.T) {
 		t.Fatalf("generic upload bypassed hold: %+v", j)
 	}
 }
+
+func TestStorybookSourceAndPreview(t *testing.T) {
+	const slug = "storybookscanada-0067"
+	const url = "https://storybookscanada.ca/stories/en/0067/"
+	if source, ref := readerSource(slug); source != "storybookscanada" || ref != url {
+		t.Fatalf("story lookup returned %q %q", source, ref)
+	}
+	for _, invalid := range []string{"storybookscanada-67", "storybookscanada-00067", "storybookscanada-0067/", "storybookscanada-006x"} {
+		if _, x := readerSource(invalid); x != "" {
+			t.Fatalf("accepted %q", invalid)
+		}
+	}
+	r := Reader{Storybook: &discovery.StorybookMetadata{AudioURL: "full", LicenseURL: "license"}}
+	if r.Step() != "" {
+		t.Error("missing narrator enabled preparation")
+	}
+	r.Storybook.Narrator = "Reader"
+	if r.Step() != "prepare" {
+		t.Error("complete story unavailable")
+	}
+	files := sampleFiles(t)
+	files[0].content = `{"source":"Storybooks Canada","sourceURL":"` + url + `","title":"Cooking"}`
+	root := t.TempDir()
+	if _, err := ReceiveBook(root, bookForm(t, "files", files)); !errors.Is(err, ErrStorybookFolder) {
+		t.Fatalf("manual staging: %v", err)
+	}
+	for _, dir := range []string{slug, "storybookscanada-0006", "upload-other"} {
+		base := filepath.Join(root, dir)
+		if err := os.Mkdir(base, 0700); err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			if err := os.WriteFile(filepath.Join(base, file.name), []byte(file.content), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	books, err := preparedReaders(root)
+	if err != nil || len(books) != 1 || books[url].Title != "Cooking" {
+		t.Fatalf("canonical selection: %+v %v", books, err)
+	}
+}

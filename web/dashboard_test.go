@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"lingq_upload/internal/dashboard"
+	"lingq_upload/internal/discovery"
 	"lingq_upload/internal/publishing"
 	"lingq_upload/internal/storage"
 )
@@ -133,6 +134,9 @@ func TestDashboard(t *testing.T) {
 	if os.Getenv("LINGQ_BROWSER_TEST") == "1" {
 		dir := t.TempDir()
 		discoveryFixture(t, db, dir)
+		if err := db.ImportDiscovery(ctx, []discovery.Entry{storybooksBrowserEntry()}); err != nil {
+			t.Fatal(err)
+		}
 		insertGradedMatch(t, dbPath)
 		// A second book by the same author lets the filtered results exercise
 		// both the public-match warning and a private preparation link.
@@ -159,8 +163,9 @@ func TestDashboard(t *testing.T) {
 		// without allowing a submission to the shared library.
 		b.RunID, b.ObservedAt = "browser", b.ObservedAt.Add(time.Second)
 		position := int64(1)
+		silent := int64(0)
 		b.Lessons = append(b.Lessons, storage.Lesson{
-			ID: 201, CourseID: 2, Title: "First seed", Visibility: "private", ChapterPosition: &position,
+			ID: 201, CourseID: 2, Title: "First seed", Visibility: "private", ChapterPosition: &position, DurationSeconds: &silent,
 		})
 		if err := db.Import(ctx, b); err != nil {
 			t.Fatal(err)

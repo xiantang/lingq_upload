@@ -88,6 +88,7 @@ type Entry struct {
 	Downloads          *int64             `json:"downloads,omitempty"`
 	ExpectedSections   *int               `json:"expected_sections,omitempty"`
 	Warnings           []string           `json:"warnings,omitempty"`
+	Storybook          *StorybookMetadata `json:"storybook,omitempty"`
 	Document           candidate.Document `json:"metadata"`
 }
 
@@ -97,7 +98,7 @@ var entryKey = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 // Validate checks a complete observation envelope. Descriptive fields and
 // evidence may be incomplete. Eligibility stays a separate review decision.
 func (e Entry) Validate() error {
-	if e.Source != "gutenberg" && e.Source != "librivox" && e.Source != "englishereader" {
+	if e.Source != "gutenberg" && e.Source != "librivox" && !IsGradedSource(e.Source) {
 		return errors.New("unsupported discovery source")
 	}
 	if e.RetrievedAt.IsZero() || e.WorkID == "" || (e.EditionID == "" && e.RecordingID == "") {
@@ -117,6 +118,13 @@ func (e Entry) Validate() error {
 	}
 	if e.Document.Candidate == nil {
 		return errors.New("discovery requires candidate metadata")
+	}
+	if e.Source == "storybookscanada" {
+		if err := e.validateStorybook(); err != nil {
+			return err
+		}
+	} else if e.Storybook != nil {
+		return errors.New("storybook metadata requires Storybooks Canada source")
 	}
 	if e.Source == "englishereader" {
 		c := e.Document.Candidate
