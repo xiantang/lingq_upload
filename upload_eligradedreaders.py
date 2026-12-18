@@ -6,11 +6,11 @@ from requests_toolbelt.multipart.encoder import MultipartEncoder
 
 from upload_book import create_collections
 from upload_history import post_create, upload_attempt, upload_media
-from upload_policy import upload_status
+from upload_policy import upload_status, verify_private_collection
 
 
 def upload(name):
-    status = upload_status()
+    upload_status()
     directory = Path(name)
     with open(directory / f"{directory.name}.json", "r") as file:
         data = json.load(file)
@@ -23,10 +23,12 @@ def upload(name):
             if not audio.read(1):
                 raise ValueError(f"Empty MP3 file: {mp3.name}")
     with upload_attempt(os.getenv("APIKey"), data["title"], "ELI", data.get("author")) as attempt:
-        _upload_chapters(chapters, data, status, attempt)
+        _upload_chapters(chapters, data, attempt)
 
 
-def _upload_chapters(chapters, data, status, attempt):
+def _upload_chapters(chapters, data, attempt):
+    status = upload_status()
+    key = os.getenv("APIKey")
     if attempt is not None:
         for position, mp3 in enumerate(chapters, 1):
             attempt.chapter(position)
@@ -47,11 +49,12 @@ def _upload_chapters(chapters, data, status, attempt):
                 ("save", "true"),
                 ("audio", (mp3.name, audio, "audio/mpeg")),
             ])
+            verify_private_collection(collection_id, key)
             post_create(
                 "https://www.lingq.com/api/v3/en/lessons/import/",
                 attempt=attempt, position=position, includes_audio=True,
                 data=body,
-                headers={"Authorization": os.getenv("APIKey"), "Content-Type": body.content_type},
+                headers={"Authorization": key, "Content-Type": body.content_type},
             )
             print("Uploaded", mp3.name)
 

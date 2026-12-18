@@ -165,8 +165,12 @@ for both processes.
 All Python uploaders default to `private`. Remove any old `status="shared"`
 setting from your environment or change it to `status="private"`. Empty or
 unrecognized values stop the upload before any API writes. Shared uploads
-remain disabled until the uploader can verify rights clearance and human
-approval. Updating tags, shelves or levels leaves existing visibility unchanged.
+are disabled. The uploader checks that LingQ returns the requested course
+ID and an explicit private status before sending book covers, lessons and
+audio. A failed check or conflicting creation response stops the upload.
+Keep the course private throughout the upload. Separate API requests cannot
+prevent a simultaneous visibility change by another client. Updating tags,
+shelves or levels leaves existing visibility unchanged.
 
 Install the uploader dependencies in a Python 3.12 virtual environment and
 run the offline upload tests with synthetic data.

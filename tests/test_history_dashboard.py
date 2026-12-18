@@ -24,7 +24,9 @@ class HistoryDashboardTest(unittest.TestCase):
     @patch("requests.sessions.Session.request")
     def record_attempts(self, db, request):
         def response(status, remote_id=None):
-            return Mock(status_code=status, json=Mock(return_value={"id": remote_id}))
+            return Mock(status_code=status, json=Mock(return_value={
+                "id": remote_id, "status": "private",
+            }))
 
         request.side_effect = [
             response(200, 1), response(403),  # profile, rejected course

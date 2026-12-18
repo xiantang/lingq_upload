@@ -23,10 +23,9 @@ def read_episode(mp3):
 def processing_without_transcript(mp3, collection_id, *, attempt=None, audio=None):
     status = upload_status()
     key = os.getenv("APIKey")
-    verify_private_collection(collection_id, key)
-    if attempt is not None:
-        attempt.set_course(collection_id)
     if audio is None:
+        # Reject a bad target before decoding a potentially long recording.
+        verify_private_collection(collection_id, key)
         audio = read_episode(mp3)
     chunk_length = 600 * 1000  # milliseconds
     for index, start in enumerate(range(0, len(audio), chunk_length)):
@@ -46,6 +45,10 @@ def processing_without_transcript(mp3, collection_id, *, attempt=None, audio=Non
                 ("save", "true"),
                 ("audio", (f"{title}.mp3", chunk, "audio/mpeg")),
             ])
+            # Visibility may have changed during decoding or a previous upload.
+            verify_private_collection(collection_id, key)
+            if attempt is not None:
+                attempt.set_course(collection_id)
             post_create(
                 "https://www.lingq.com/api/v3/en/lessons/import/",
                 attempt=attempt, position=index + 1, includes_audio=True,

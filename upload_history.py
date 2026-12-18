@@ -13,7 +13,7 @@ from uuid import uuid4
 
 import requests
 
-from upload_policy import UploadValidationError, upload_status
+from upload_policy import UploadValidationError, upload_status, verify_private_collection
 
 
 def _now():
@@ -35,8 +35,7 @@ def response_json(response):
         raise _UploadError("invalid_response") from None
 
 
-def _response_id(response):
-    data = response_json(response)
+def _response_id(data):
     value = data.get("id") if isinstance(data, dict) else None
     if type(value) is not int or not 0 < value < 2**63:
         raise _UploadError("invalid_response")
@@ -55,7 +54,7 @@ def _account_id(key):
         )
         if response.status_code != 200:
             raise _UploadError("rejected")
-        return _response_id(response)
+        return _response_id(response_json(response))
     except (requests.RequestException, _UploadError, ValueError):
         raise RuntimeError("Cannot verify the LingQ account for upload history.") from None
 
@@ -256,13 +255,19 @@ def post_create(url, *, attempt, course=False, position=None, includes_audio=Fal
         if attempt is not None and error.code == "rejected":
             attempt.may_have_written = previous_write
         raise
-    resource_id = _response_id(response)
-    if attempt is None:
-        return resource_id
-    if course:
-        attempt.set_course(resource_id)
-    else:
-        attempt.confirm_lesson(resource_id, position, includes_audio)
+    data = response_json(response)
+    resource_id = _response_id(data)
+    if attempt is not None:
+        if course:
+            attempt.set_course(resource_id)
+        else:
+            attempt.confirm_lesson(resource_id, position, includes_audio)
+    # Preserve acknowledged IDs for reconciliation even if the server ignored
+    # the private setting. Never send the next part on a conflicting response.
+    if "status" in data and data["status"] != "private":
+        raise UploadValidationError("LingQ did not confirm private visibility. Upload stopped.")
+    if course and "status" not in data:
+        verify_private_collection(resource_id, kwargs.get("headers", {}).get("Authorization"))
     return resource_id
 
 
