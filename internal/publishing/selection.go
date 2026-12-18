@@ -44,6 +44,12 @@ func preparedSource(doc candidate.Document, folder string) string {
 		return ""
 	}
 	provider := strings.ToLower(strings.TrimSpace(doc.Source))
+	if provider == "storybooks canada" && discovery.IsStorybooksCanadaURL(ref) {
+		if source, url := readerSource(folder); source != "storybookscanada" || url != ref {
+			return ""
+		}
+		return ref
+	}
 	reader := provider == "english-e-reader" || provider == "english-e-reader.net" ||
 		provider == "english e-reader" ||
 		(provider == "" && strings.HasSuffix(strings.ToLower(doc.Title), " - english-e-reader"))

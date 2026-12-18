@@ -1,14 +1,23 @@
 {{define "reader"}}
 <div class="publish reader">
 {{with .Reader}}
-<a class="link" href="/discovery?state=graded#source-{{.ID}}" hx-boost="false">← 返回资源发现</a>
+<a class="link" href="/discovery?state=graded{{if .Storybook}}&amp;source=storybookscanada{{end}}#source-{{.ID}}" hx-boost="false">← 返回资源发现</a>
 <h1 class="mt-5">{{.Title}}</h1>
 <section class="card publish-panel">
 <div class="publish-row">
 {{with .Author}}<strong>{{.}}</strong>{{end}}
-<a class="lingq-link" href="{{.URL}}" target="_blank" rel="noopener noreferrer" hx-boost="false">English e-Reader{{template "external-icon"}}</a>
+<a class="lingq-link" href="{{.URL}}" target="_blank" rel="noopener noreferrer" hx-boost="false">{{if .Storybook}}Storybooks Canada{{else}}English e-Reader{{end}}{{template "external-icon"}}</a>
 <span class="badge">私密（Private）</span>
 </div>
+{{with .Storybook}}
+<div class="publish-row">
+{{with .Narrator}}<span>朗读：{{.}}</span>{{end}}
+{{if .AudioURL}}<a class="link" href="{{.AudioURL}}" target="_blank" rel="noopener noreferrer" hx-boost="false">收听原始音频 ↗</a>{{end}}
+{{if .LicenseURL}}<a class="link" href="{{.LicenseURL}}" target="_blank" rel="noopener noreferrer" hx-boost="false">{{.LicenseLabel}} ↗</a>{{end}}
+</div>
+{{if and .LicenseURL .AudioURL .Narrator}}<p>来源分级为 Level {{.Level}}。LingQ 使用默认级别 Beginner 1，未评估 CEFR。仅供个人学习。来源许可不代表已获 LingQ 公开或商业分享授权。</p>
+{{else}}<p class="reader-hold">来源缺少许可声明、朗读者信息或完整录音，已暂停上传。</p>{{end}}
+{{end}}
 {{with $.Message}}<p role="status" class="notice">{{.}} <a class="link" href="/publish" hx-boost="false">查看进度</a></p>{{end}}
 {{with $.Job}}
 {{if and .State (ne .State "ready")}}
@@ -32,7 +41,7 @@
 {{else if $.UploadToken}}
 {{if eq .Step "prepare"}}
 <h2>准备课程文件</h2>
-<p>从 English e-Reader 下载这本书的 EPUB 和配套录音，按章节整理到本机。准备完成后可以预览课时，确认前不会上传到 LingQ。</p>
+<p>{{if .Storybook}}从 Storybooks Canada 获取英语原文和整篇朗读，在本机整理为一节课。{{else}}从 English e-Reader 下载这本书的 EPUB 和配套录音，按章节整理到本机。{{end}}准备完成后可以预览课时，确认前不会上传到 LingQ。</p>
 {{else}}
 <p>将创建一门私密课程和 {{len .Headings}} 节私密课，每节包含原文和录音。章节按顺序配对，未逐字核对录音。</p>
 {{end}}

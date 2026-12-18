@@ -74,3 +74,39 @@ func TestDashboardLessons(t *testing.T) {
 		}
 	}
 }
+
+func TestMissingAudioLessons(t *testing.T) {
+	db := openTestStore(t)
+	ctx := context.Background()
+	zero, positive := int64(0), int64(9)
+	b := sample()
+	b.CatalogLanguage = "en"
+	b.Courses = []Course{
+		{ID: 10, Language: "en", Title: "Local", Visibility: "private"},
+		{ID: 11, Language: "en", Title: "Other", Visibility: "shared"},
+	}
+	b.Lessons = []Lesson{
+		{ID: 1, CourseID: 10, Visibility: "private"},
+		{ID: 2, CourseID: 10, Visibility: "private", DurationSeconds: &positive},
+		{ID: 3, CourseID: 10, Visibility: "shared", DurationSeconds: &zero},
+		{ID: 4, CourseID: 11, Visibility: "private", DurationSeconds: &zero},
+		{ID: 5, CourseID: 10, Visibility: "private", DurationSeconds: &zero},
+	}
+	if err := db.Import(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	for visibility, total := range map[string]int{"": 1, "private": 1, "shared": 0, "other": 0} {
+		raw, err := db.MissingAudioLessons(ctx, LibraryFilters{Page: 1, PageSize: 1, Visibility: visibility})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var result struct {
+			Total int
+			Rows  []struct{ ID int } `json:"lesson_rows"`
+		}
+		if json.Unmarshal([]byte(raw), &result) != nil || result.Total != total ||
+			len(result.Rows) != total || total == 1 && result.Rows[0].ID != 5 {
+			t.Errorf("visibility=%q: %s", visibility, raw)
+		}
+	}
+}

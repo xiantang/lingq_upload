@@ -84,6 +84,10 @@ func localTime(s string) string {
 }
 
 var pages = template.Must(template.New("pages").Funcs(template.FuncMap{
+	"silentLesson": func(duration *int64) bool { return duration != nil && *duration == 0 },
+	"audioRef": func(course, lesson int64) any {
+		return struct{ CourseID, ID int64 }{course, lesson}
+	},
 	"discoveryText": discoveryText, "catalogURL": ranking.PublicURL, "num": number, "local": localTime,
 	"outcome": uploadLabel, "failure": failureLabel, "duration": duration,
 	"ratio": ratio, "warning": func(s string) string { return chapterWarnings[s] },

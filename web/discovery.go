@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"lingq_upload/internal/candidate"
+	"lingq_upload/internal/discovery"
 	"lingq_upload/internal/ranking"
 	"lingq_upload/internal/storage"
 	"lingq_upload/internal/weekly"
@@ -21,22 +22,24 @@ import (
 type discoveryView struct {
 	CanPublish                                   bool
 	Works, Pairs, Eligible, Unmatched            int
-	Query, State, Band                           string
+	Query, State, Band, Source                   string
 	Latest                                       string
 	Groups                                       []discoveryGroup
 	Sources                                      []ranking.Source
 	Week                                         weekly.Report
 	Graded                                       []gradedBook
-	GradedCount                                  int
+	GradedCount, ReaderCount, StorybooksCount    int
 	GradedChecked, GradedMatched, GradedUploaded int
 	GradedLatest                                 string
 	Stale, GradedStale                           bool
 }
 
 type gradedBook struct {
-	ID, Title, Author, URL, Slug                    string
-	Result, CheckedAt                               string
-	PublicCourseID, PublicLessonID, PrivateCourseID int64
+	ID, Title, Author, URL, Slug                           string
+	Source, Level, License, LicenseURL, AudioURL, Narrator string
+	Restricted                                             bool
+	Result, CheckedAt                                      string
+	PublicCourseID, PublicLessonID, PrivateCourseID        int64
 }
 
 // addGraded keeps the counts scoped to the visible search results. An
@@ -120,6 +123,11 @@ func (d *discoveryView) filters(query string) bool {
 			if !slices.Contains([]string{"", "ranked", "blocked", "incomplete", "unmatched", "graded"}, d.State) {
 				return false
 			}
+		case "source":
+			d.Source = v[0]
+			if d.Source != "" && !discovery.IsGradedSource(d.Source) {
+				return false
+			}
 		case "band":
 			d.Band = v[0]
 			if !slices.Contains([]string{"", "priority_review", "shortlist", "hold", "skip"}, d.Band) {
@@ -128,6 +136,12 @@ func (d *discoveryView) filters(query string) bool {
 		default:
 			return false
 		}
+	}
+	if d.Source != "" && d.State == "" {
+		d.State = "graded"
+	}
+	if d.State != "graded" {
+		d.Source = ""
 	}
 	return true
 }
@@ -169,8 +183,16 @@ func (p *page) loadDiscovery(ctx context.Context, db *storage.Store, query strin
 		at := e.CatalogTime()
 		meta[e.Document.Candidate.ID] = e.Document.Candidate
 		switch e.Source {
-		case "englishereader":
+		case "englishereader", "storybookscanada":
 			d.GradedCount++
+			if e.Source == "englishereader" {
+				d.ReaderCount++
+			} else {
+				d.StorybooksCount++
+			}
+			if d.Source != "" && d.Source != e.Source {
+				continue
+			}
 			if at.After(graded) {
 				graded = at
 			}
@@ -218,20 +240,35 @@ func (p *page) loadDiscovery(ctx context.Context, db *storage.Store, query strin
 			return http.StatusInternalServerError
 		}
 		for _, e := range entries {
-			if e.Source != "englishereader" {
+			if !discovery.IsGradedSource(e.Source) || (d.Source != "" && d.Source != e.Source) {
 				continue
 			}
 			doc := e.Document
-			if matches(doc.Title, doc.Author, doc.Candidate.ID) {
-				d.addGraded(gradedBook{
-					ID: doc.Candidate.ID, Title: doc.Title, Author: doc.Author, URL: e.SourceURL,
-					Slug: strings.TrimPrefix(e.SourceURL, "https://english-e-reader.net/book/"),
-				}, checks[e.SourceURL], now)
+			book := gradedBook{ID: doc.Candidate.ID, Title: doc.Title, Author: doc.Author, URL: e.SourceURL, Source: doc.Source}
+			if e.Source == "englishereader" {
+				book.Slug = strings.TrimPrefix(e.SourceURL, "https://english-e-reader.net/book/")
+			}
+			if s := e.Storybook; s != nil {
+				book.Slug = "storybookscanada-" + strings.TrimPrefix(e.WorkID, "storybookscanada:en:")
+				book.Level, book.License, book.LicenseURL, book.AudioURL, book.Narrator = doc.Level, s.LicenseLabel(), s.LicenseURL, s.AudioURL, s.Narrator
+				book.Restricted = strings.Contains(s.LicenseURL, "-nc") || strings.Contains(s.LicenseURL, "-nd")
+			}
+			if matches(doc.Title, doc.Author, doc.Candidate.ID, book.Narrator) {
+				d.addGraded(book, checks[e.SourceURL], now)
 			}
 		}
 		// Pin the user's private copies without disturbing catalog order within each group.
 		slices.SortStableFunc(d.Graded, func(a, b gradedBook) int {
 			if (a.PrivateCourseID > 0) == (b.PrivateCourseID > 0) {
+				if a.Source != b.Source {
+					return strings.Compare(a.Source, b.Source)
+				}
+				if a.Source == "Storybooks Canada" {
+					if a.Level != b.Level {
+						return strings.Compare(a.Level, b.Level)
+					}
+					return strings.Compare(a.Title, b.Title)
+				}
 				return 0
 			}
 			if a.PrivateCourseID > 0 {
@@ -247,7 +284,7 @@ func (p *page) loadDiscovery(ctx context.Context, db *storage.Store, query strin
 	}{
 		{"ranked", report.Ranked}, {"blocked", report.Blocked}, {"incomplete", report.Incomplete},
 	} {
-		if d.State != "" && d.State != group.state {
+		if d.Source != "" || (d.State != "" && d.State != group.state) {
 			continue
 		}
 		g := discoveryGroup{State: group.state}
@@ -277,7 +314,7 @@ func (p *page) loadDiscovery(ctx context.Context, db *storage.Store, query strin
 			d.Groups = append(d.Groups, g)
 		}
 	}
-	if (d.State == "" || d.State == "unmatched") && d.Band == "" {
+	if d.Source == "" && (d.State == "" || d.State == "unmatched") && d.Band == "" {
 		for _, src := range report.Unmatched {
 			author := ""
 			if w := meta[src.ID].Work; w != nil {

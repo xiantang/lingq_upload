@@ -22,6 +22,7 @@ import (
 type Job struct {
 	AccountID       int64
 	CourseID        int64 `json:"course_id"`
+	LessonID        int64 `json:"lesson_id,omitempty"`
 	Target, Started string
 	Reader          string `json:"reader,omitempty"`
 	State           string `json:"state"`
@@ -41,6 +42,7 @@ type Service struct {
 	change                  func(context.Context, string, storage.Batch, string) (string, error)
 	refresh                 func(context.Context, string, int64) error
 	prepare                 func(context.Context, Reader, string) error
+	generate                func(context.Context, string, int64, storage.Course, storage.Lesson, string, func(context.Context, string) ([]byte, error)) (string, error)
 }
 
 // New configures an opt-in worker. Merely starting the dashboard does not load credentials.
@@ -62,6 +64,7 @@ func New(db *storage.Store, database, runtime, media string) (*Service, error) {
 	s.upload = s.runUpload
 	s.refresh = s.syncCatalog
 	s.prepare = s.downloadReader
+	s.generate = lingq.GenerateLessonAudio
 	data, err := os.ReadFile(filepath.Join(runtime, "latest.json"))
 	if err == nil {
 		if json.Unmarshal(data, &s.latest) != nil {
@@ -108,10 +111,17 @@ func Shareable(c storage.RightsCourse) bool {
 }
 
 var messages = map[string]string{
-	"ready":          "文件已准备好，请核对课时后确认私密上传。",
-	"prepare_failed": "无法准备课时。请检查来源是否提供完整的 EPUB 和配套录音，或手动选择已核对的文件。",
-	"audio_gap":      "录音缺少部分原文，已停止上传。请更换完整录音。",
-	"running":        "任务执行中，请稍后刷新。请勿重复提交。", "private": "已确认课程与全部课时均为私密。", "external": "已确认课程与全部课时均为外部链接。", "shared": "已确认课程与全部课时均已分享。",
+	"audio_requested":   "LingQ 正在处理音频，尚未确认生成完成。请在阅读器中查看进度。",
+	"audio_confirmed":   "已在 LingQ 确认私密课时有音频。请试听并核对完整性。",
+	"audio_exists":      "该课时已有音频，已保留原录音。",
+	"audio_changed":     "课时、课程或音频状态已变化，请先同步并核对。",
+	"audio_unavailable": "当前语音不可用。请检查 LingQ 会员权限或本机模型设置。",
+	"audio_failed":      "未能生成音频。请检查网络、课文和语音设置。",
+	"audio_uncertain":   "未能确认生成结果。请在 LingQ 中核对，请勿重复提交。",
+	"ready":             "文件已准备好，请核对课时后确认私密上传。",
+	"prepare_failed":    "无法准备课时。请检查来源是否提供完整的 EPUB 和配套录音，或手动选择已核对的文件。",
+	"audio_gap":         "录音缺少部分原文，已停止上传。请更换完整录音。",
+	"running":           "任务执行中，请稍后刷新。请勿重复提交。", "private": "已确认课程与全部课时均为私密。", "external": "已确认课程与全部课时均为外部链接。", "shared": "已确认课程与全部课时均已分享。",
 	"pending": "已提交给 LingQ 审核。仍有内容待审核。", "duplicate": "已有同名课程、可能重复的公开内容或上传记录。已停止新建，请先核对。", "incomplete": "未能完成 LingQ 公开目录核查，已停止上传。",
 	"invalid":   "文件或章节不符合要求。请核对 EPUB、音轨和书籍信息。",
 	"uncertain": "无法确认完整结果。请先在 LingQ 和上传记录中核实，切勿直接重试。",
@@ -135,6 +145,10 @@ func (s *Service) Latest(account int64) Job {
 }
 
 func (s *Service) save(j Job) error {
+	return s.saveTo(j, filepath.Join(s.runtime, "latest.json"))
+}
+
+func (s *Service) saveTo(j Job, destination string) error {
 	data, err := json.Marshal(j)
 	if err != nil {
 		return err
@@ -151,7 +165,7 @@ func (s *Service) save(j Job) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(file.Name(), filepath.Join(s.runtime, "latest.json"))
+	return os.Rename(file.Name(), destination)
 }
 
 // StartUpload only creates a private course. Publication is a separate operation.
@@ -205,6 +219,9 @@ func (s *Service) execute(ctx context.Context, j Job, book, revision string) Job
 		j.State = "changed"
 		return j
 	}
+	if j.LessonID > 0 {
+		return s.executeAudio(ctx, j, revision)
+	}
 	if j.Reader != "" {
 		row, err := s.Reader(ctx, j.Reader)
 		if err != nil || row.Revision() != revision || row.Step() == "" {
@@ -244,7 +261,8 @@ func (s *Service) execute(ctx context.Context, j Job, book, revision string) Job
 	} else {
 		batch, rights, err := s.db.Publication(ctx, j.CourseID)
 		if err != nil || batch.AccountID != account || Revision(rights) != revision ||
-			(j.Target == "shared" && !Shareable(rights)) {
+			(j.Target == "shared" && !Shareable(rights)) ||
+			(j.Target != "private" && s.unresolvedAudio(batch)) {
 			j.State = "changed"
 			return j
 		}

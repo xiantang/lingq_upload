@@ -73,6 +73,11 @@
 
 {{define "badge"}}<span class="badge {{if eq . "shared"}}shared{{end}}">{{visibility .}}</span>{{end}}
 
+{{define "audio-link"}}
+<a class="lesson-audio" href="/publish/audio/{{.CourseID}}/{{.ID}}" hx-boost="false" aria-label="生成课时音频 · {{.ID}}">
+<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 10v4m4-8v12m4-15v18m4-13v8m4-11v14m4-9v4"/></svg>生成课时音频</a>
+{{end}}
+
 {{define "detail"}}
 <a class="link" href="/courses">← 课程库</a>
 <h1 class="mt-5">{{or .Course.Title "未命名课程"}}</h1>
@@ -94,5 +99,7 @@
 {{template "attempts" .History}}</details>
 {{else}}<p class="note mb-5">暂无本地上传日志。LingQ 课程日期无法确认实际上传时间。</p>{{end}}
 <section class="card"><table aria-label="课时列表"><thead><tr><th>课时名称</th><th>状态</th><th class="compact">音频时长</th><th class="compact">课时日期</th><th>浏览量</th></tr></thead>
-<tbody>{{range .Lessons}}<tr id="lesson-{{.ID}}"><td>{{if .Position}}<span class="position">{{.Position}}</span> {{end}}{{or .Title "未命名课时"}}<small class="item-links">ID {{.ID}} {{template "lingq-reader" .ID}}</small><small class="mobile-outcome">音频时长 {{duration .Duration}}</small></td><td>{{template "badge" .Visibility}}</td><td class="compact">{{duration .Duration}}</td><td class="compact">{{or .RemoteDate "—"}}</td><td>{{num .Views}}</td></tr>
+<tbody>{{range .Lessons}}<tr id="lesson-{{.ID}}"><td>{{if .Position}}<span class="position">{{.Position}}</span> {{end}}{{or .Title "未命名课时"}}<small class="item-links">ID {{.ID}} {{template "lingq-reader" .ID}}
+{{if and $.CanPublish (eq $.Course.Visibility "private") (eq .Visibility "private") (silentLesson .Duration)}}{{template "audio-link" (audioRef $.Course.ID .ID)}}{{end}}
+</small><small class="mobile-outcome">音频时长 {{duration .Duration}}</small></td><td>{{template "badge" .Visibility}}</td><td class="compact">{{duration .Duration}}</td><td class="compact">{{or .RemoteDate "—"}}</td><td>{{num .Views}}</td></tr>
 {{else}}<tr><td colspan="5">此课程暂无课时</td></tr>{{end}}</tbody></table></section>{{end}}

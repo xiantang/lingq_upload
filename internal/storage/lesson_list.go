@@ -17,6 +17,16 @@ func (f LibraryFilters) ValidateLessons() error {
 // DashboardLessons returns a page of owned lessons, their course names and the
 // overview from a single complete English catalog. Visibility is per lesson.
 func (db *Store) DashboardLessons(ctx context.Context, f LibraryFilters) (string, error) {
+	return db.dashboardLessons(ctx, f, false)
+}
+
+// MissingAudioLessons lists private lessons in private courses with a known
+// zero duration. Generation still requires checking the current LingQ audio.
+func (db *Store) MissingAudioLessons(ctx context.Context, f LibraryFilters) (string, error) {
+	return db.dashboardLessons(ctx, f, true)
+}
+
+func (db *Store) dashboardLessons(ctx context.Context, f LibraryFilters, missingOnly bool) (string, error) {
 	if err := f.ValidateLessons(); err != nil {
 		return "", err
 	}
@@ -26,6 +36,10 @@ func (db *Store) DashboardLessons(ctx context.Context, f LibraryFilters) (string
 		where = "l.visibility = '" + f.Visibility + "'"
 	case "other":
 		where = "(l.visibility IS NULL OR l.visibility NOT IN ('private', 'shared'))"
+	}
+	const missing = "(l.visibility = 'private' AND c.visibility = 'private' AND l.duration_seconds = 0)"
+	if missingOnly {
+		where += " AND " + missing
 	}
 	if f.Query != "" {
 		// Keep arbitrary search text out of SQLite shell syntax.
@@ -37,7 +51,7 @@ func (db *Store) DashboardLessons(ctx context.Context, f LibraryFilters) (string
 	}
 	return db.run(ctx, dashboardSync+fmt.Sprintf(`,
 matches AS (
-    SELECT l.*, c.title AS course_title
+    SELECT l.*, c.title AS course_title, coalesce(`+missing+`, 0) AS missing_audio
     FROM current_lessons l JOIN current_courses c USING (course_id)
     WHERE %s
 ), page AS (
@@ -48,6 +62,7 @@ matches AS (
 SELECT json_object(
     'overview', (`+overviewQuery+`),
     'page', %d, 'page_size', %d, 'total', (SELECT count(*) FROM matches),
-    'lesson_rows', json_group_array(json_set(`+lessonJSON+`, '$.course_title', course_title))
+    'lesson_rows', json_group_array(json_set(`+lessonJSON+`,
+        '$.course_title', course_title, '$.missing_audio', missing_audio))
 ) FROM page;`, where, f.PageSize, (f.Page-1)*f.PageSize, f.Page, f.PageSize))
 }

@@ -12,7 +12,9 @@
 {{if .Stale}}<p class="notice">目录未及时更新或任务异常。<a class="link" href="/jobs">查看定时任务</a></p>{{end}}{{end}}
 {{if .GradedCount}}<div class="discovery-tabs">
 <a href="/discovery" {{if eq .State ""}}aria-current="page"{{end}}>全部资源</a>
-<a href="/discovery?state=graded" {{if eq .State "graded"}}aria-current="page"{{end}}>English e-Reader · {{.GradedCount}}</a>
+<a href="/discovery?state=graded" {{if and (eq .State "graded") (eq .Source "")}}aria-current="page"{{end}}>分级读物 · {{.GradedCount}}</a>
+<a href="/discovery?state=graded&amp;source=englishereader" {{if eq .Source "englishereader"}}aria-current="page"{{end}}>English e-Reader · {{.ReaderCount}}</a>
+<a href="/discovery?state=graded&amp;source=storybookscanada" {{if eq .Source "storybookscanada"}}aria-current="page"{{end}}>Storybooks Canada · {{.StorybooksCount}}</a>
 </div>{{end}}
 <form method="get" class="card discover-filters" action="/discovery">
 <label class="search">
@@ -26,6 +28,11 @@
 <option value="incomplete" {{if eq .State "incomplete"}}selected{{end}}>缺少数据</option>
 <option value="unmatched" {{if eq .State "unmatched"}}selected{{end}}>尚未配对</option>
 <option value="graded" {{if eq .State "graded"}}selected{{end}}>分级读物</option>
+</select>
+<select name="source" aria-label="分级读物来源">
+<option value="">全部来源</option>
+<option value="englishereader" {{if eq .Source "englishereader"}}selected{{end}}>English e-Reader</option>
+<option value="storybookscanada" {{if eq .Source "storybookscanada"}}selected{{end}}>Storybooks Canada</option>
 </select>
 <select name="band" aria-label="评分区间">
 <option value="">全部评分区间</option>
@@ -94,7 +101,7 @@
 {{end}}
 {{if .Graded}}
 <section class="discovery-group" data-state="graded">
-<h2>English e-Reader <span>{{len .Graded}}</span></h2>
+<h2>分级读物 <span>{{len .Graded}}</span></h2>
 <p>分级读物 · {{.GradedLatest}} SGT{{if .GradedStale}} · 数据已超过 36 小时{{end}}。书目不参与录音配对或评分。</p>
 <div class="notice graded-notice" role="note">
 <strong>版权授权待核实</strong>。LingQ 公开目录中的匹配记录和私有上传均不代表获得了分享授权。按书名核查可能遗漏其他译名或版本。
@@ -107,9 +114,13 @@
 </dl>
 {{range .Graded}}
 <article id="source-{{.ID}}" class="discovery-source graded-row">
-<div>
+<div{{if .License}} class="story-credits"{{end}}>
 <h3>{{$title := .Title}}{{with catalogURL .URL}}<a class="lingq-link" href="{{.}}" target="_blank" rel="noopener noreferrer" hx-boost="false">{{$title}}{{template "external-icon"}}</a>{{else}}{{$title}}{{end}}</h3>
 {{with .Author}}<small>{{.}}</small>{{end}}
+<small>{{.Source}}{{with .Level}} · {{.}}（非 CEFR）{{end}}</small>
+{{with .Narrator}}<small>朗读：{{.}}</small>{{end}}
+{{if .License}}<small>{{if .LicenseURL}}<a class="link" href="{{.LicenseURL}}" target="_blank" rel="noopener noreferrer" hx-boost="false">{{.License}}</a>{{else}}许可未知{{end}} · {{if .Restricted}}含使用限制，分享前需另行核实{{else}}来源许可声明，待审核{{end}}</small>{{end}}
+{{with .AudioURL}}<a class="link" href="{{.}}" target="_blank" rel="noopener noreferrer" hx-boost="false">收听原始音频 ↗</a>{{end}}
 </div>
 <div class="graded-check">
 <span class="sr-only">LingQ 公开目录</span>
@@ -160,7 +171,7 @@
 <div class="card">{{range .FailedJobs}}<div class="discovery-source"><a class="link" href="/jobs">{{discoveryText .Job}} · {{.Code}}</a><span>{{.FinishedAt.Format "01-02 15:04"}}</span></div>{{end}}</div></section>{{end}}
 {{if .Eligible}}<section class="discovery-group"><h2>已评分 <span>{{len .Eligible}}</span></h2>{{template "week-items" .Eligible}}</section>{{end}}
 {{if .Unresolved}}<section class="discovery-group"><h2>需要复核 <span>{{len .Unresolved}}</span></h2>{{template "week-items" .Unresolved}}</section>{{end}}
-{{if .Graded}}<section class="discovery-group"><h2>English e-Reader <span>{{len .Graded}}</span></h2>
+{{if .Graded}}<section class="discovery-group"><h2>分级读物 <span>{{len .Graded}}</span></h2>
 <p>分级读物仅供选题，授权待核实。</p><div class="card">
 {{range .Graded}}<a class="discovery-source" hx-boost="false" href="{{.ReviewPath}}"><div><span class="badge">{{discoveryText .Change}}</span> {{.Title}}<small>{{.Author}}</small></div><span>查看 →</span></a>{{end}}
 </div></section>{{end}}

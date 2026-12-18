@@ -31,7 +31,7 @@ type Report struct {
 	FailedJobs        []Failure    `json:"failed_jobs"`
 }
 
-// GradedItem describes an unranked English e-Reader listing for manual review.
+// GradedItem describes an unranked graded-reader listing for manual review.
 type GradedItem struct {
 	Change     string `json:"change"`
 	ID         string `json:"id"`
@@ -168,7 +168,7 @@ func (r *Report) catalogChanges(input storage.WeeklyInput) (map[string]discovery
 		} else if !reflect.DeepEqual(old, comparableEntry(e)) {
 			changes[id] = "changed"
 		}
-		if e.Source == "englishereader" {
+		if discovery.IsGradedSource(e.Source) {
 			if changes[id] != "" {
 				r.Graded = append(r.Graded, gradedItem(e, changes[id]))
 			}
@@ -198,7 +198,7 @@ func gradedItem(e discovery.Entry, change string) GradedItem {
 		author = strings.Join(c.Work.Authors, ", ")
 	}
 	link := ranking.PublicURL(e.SourceURL)
-	if !discovery.IsEnglishEReaderBookURL(link) {
+	if !discovery.IsEnglishEReaderBookURL(link) && !discovery.IsStorybooksCanadaURL(link) {
 		link = ""
 	}
 	return GradedItem{Change: change, ID: c.ID, Title: e.Document.Title, Author: author,

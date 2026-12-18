@@ -224,6 +224,29 @@ class PublicCheckStorageTests(unittest.TestCase):
         self.assertEqual(request.call_args.kwargs["method"].lower(), "get")
         self.assertEqual(request.call_args.kwargs["params"]["q"], TITLE)
 
+    @patch("dotenv.load_dotenv")
+    @patch("requests.sessions.Session.request")
+    def test_refresh_storybook_keeps_same_title_english_reader_check(self, request, _env):
+        link = "https://storybookscanada.ca/stories/en/0006/"
+        self.assertTrue(save_public_check(self.path, BOOK, TITLE, PublicCheck("no_match")))
+        self.db.execute("""
+            INSERT INTO discovery_history(candidate_id, retrieved_at, entry)
+            VALUES ('story', '2026-01-02T00:00:00Z', ?)
+        """, (json.dumps({"source": "storybookscanada", "source_url": link,
+                          "work_id": "story", "edition_id": "story",
+                          "metadata": {"title": TITLE, "candidate": {"id": "story"}}}),))
+        self.db.commit()
+        os.environ["APIKey"] = KEY
+        request.return_value = page(course())
+        with patch("builtins.print"):
+            self.assertEqual(main(["--book", "storybookscanada-0006"]), 0)
+        request.assert_called_once()
+        self.assertEqual(request.call_args.kwargs["method"].lower(), "get")
+        for invalid in (link.rstrip("/"), link + "?token=secret", link.replace("/en/", "/fr/")):
+            self.assertFalse(save_public_check(self.path, invalid, TITLE, PublicCheck("incomplete")))
+        self.assertCountEqual(self.rows(), [(BOOK, TITLE, "no_match", None, None),
+                                            (link, TITLE, "match", 21, None)])
+
     @patch("lingq_catalog.requests.get")
     def test_upload_records_duplicate_and_incomplete_before_blocking(self, get):
         get.side_effect = [page(), page(lesson(TITLE, collectionId=21)), requests.Timeout(KEY)]

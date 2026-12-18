@@ -137,6 +137,9 @@
 .decision.restricted{color:#ac2632}
 .decision.cleared{color:#00785f}
 .item-links{display:flex;align-items:center;flex-wrap:wrap;gap:2px 12px}
+.lesson-audio{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:38px;margin:5px 0;padding:7px 13px;border-radius:999px;border:1px solid #dce4ef;box-shadow:0 2px 7px #1e355911;background:white;color:#152744;font-size:13px;font-weight:500;white-space:nowrap}
+.lesson-audio:hover,.lesson-audio:focus-visible{background:#eef4ff;border-color:#82aaf9;color:#1647b8}
+@media(max-width:640px){.lesson-audio{min-height:44px}}
 .lingq-link{display:inline-flex;align-items:center;gap:4px;min-height:24px;color:#0e6972;font-size:13px;font-weight:500;white-space:nowrap}
 .lingq-link .icon{width:14px;height:14px}
 .lingq-link:hover,.lingq-link:focus-visible{color:#074b53;text-decoration:underline}
@@ -305,6 +308,9 @@ a.discovery-source>span{color:#2458bf}
  .graded-row:has(.graded-upload){grid-template-columns:minmax(0,1fr) auto}
  .graded-row:has(.graded-upload) .graded-check{grid-column:1/-1;grid-row:2}
  .graded-row:has(.graded-upload) .graded-links{grid-row:1;grid-column:2}
+ .graded-row:has(.graded-upload) .story-credits{grid-column:1/-1}
+ .graded-row:has(.graded-upload) .story-credits~.graded-check{grid-column:1}
+ .graded-row:has(.graded-upload) .story-credits~.graded-links{grid-row:2}
  .graded-upload{min-height:44px;padding:0 10px;font-size:13px}
  .graded-links .link,.graded-row .lingq-link{min-height:36px}
 }
@@ -377,6 +383,8 @@ a.discovery-source>span{color:#2458bf}
 .publish .publish-confirm{line-height:1.65;font-weight:400}
 .publish :is(input[type=radio],input[type=checkbox]){flex:none;width:18px;height:18px;padding:0;margin:2px 0 0;accent-color:#1d4ed8;cursor:pointer}
 .publish-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.audio-options{grid-template-columns:repeat(2,minmax(0,1fr))}
+.publish audio{max-width:100%;height:40px}
 .publish-options label{padding:16px;line-height:1.6;border:1px solid #d7dfeb;border-radius:12px}
 .publish-options label:has(:checked){border-color:#356bd6;background:#f0f6ff;color:#1746a4}
 .publish-options label:has(:disabled){background:#f5f7fb;color:#64748b;border-color:#e1e7f0;cursor:not-allowed}

@@ -63,7 +63,7 @@ func PublicURL(raw string) string {
 		strings.TrimSuffix(u.Path, "/") != path.Clean(u.Path) {
 		return ""
 	}
-	if discovery.IsEnglishEReaderBookURL(raw) {
+	if discovery.IsEnglishEReaderBookURL(raw) || discovery.IsStorybooksCanadaURL(raw) {
 		return raw
 	}
 	switch u.Host {

@@ -20,6 +20,19 @@ import (
 
 var saturday = time.Date(2026, 3, 14, 7, 30, 0, 0, time.UTC)
 
+func TestStorybooksStayInGradedWeeklyChanges(t *testing.T) {
+	const id = "storybookscanada:en:0006"
+	const link = "https://storybookscanada.ca/stories/en/0006/"
+	e := discovery.Entry{Source: "storybookscanada", SourceURL: link, WorkID: id, EditionID: id, RetrievedAt: saturday,
+		Storybook: &discovery.StorybookMetadata{Level: 3, LicenseURL: "https://creativecommons.org/licenses/by/4.0/"},
+		Document:  candidate.Document{Title: "Story", SourceURL: link, Candidate: &candidate.Candidate{Version: 1, ID: id, Visibility: "private"}}}
+	db, _ := catalog(t, e)
+	r, err := Build(context.Background(), db, saturday, nil)
+	if err != nil || len(r.Graded) != 1 || r.Graded[0].URL != link || r.Graded[0].Change != "new" || r.LatestObservation != nil || len(r.Eligible)+len(r.Unresolved) != 0 {
+		t.Fatalf("Storybooks affected audiobook report: %+v %v", r, err)
+	}
+}
+
 func catalog(t *testing.T, entries ...discovery.Entry) (*storage.Store, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "weekly.sqlite")

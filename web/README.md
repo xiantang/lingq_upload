@@ -68,6 +68,10 @@ the lesson list and confirm the private upload separately. Chapter matching
 does not verify spoken words or authorize public sharing. A fresh LingQ
 duplicate check runs even when the row already shows a search result.
 
+For [Storybooks Canada](../docs/storybookscanada.md), use the same buttons
+on each story. Each private course contains one English lesson with the
+original narration. Review the credits, license and recording first.
+
 For manually prepared books or visibility changes, open `/publish`.
 
 1. Pick a prepared book, or select a flat set of files together. Use
@@ -96,6 +100,29 @@ the next sync. Check the new version before approving another submission.
 The comparison uses observed metadata and local fingerprints. Remote edits
 that preserve those fields may require manual verification.
 
+## Generate lesson audio
+
+On an authorized device, open [private lessons without audio](http://127.0.0.1:8765/lessons?audio=missing)
+or a private course and select **生成课时音频** beside one silent lesson.
+Choose a provider and confirm. No provider is preselected.
+
+* **LingQ** requests Matthew in US English. [LingQ describes this as a Premium reader feature](https://forum.lingq.com/t/audio-video-in-the-reader/2622091).
+  The [community-documented request](https://forum.lingq.com/t/how-to-generate-lesson-audio-without-opening-the-lesson/592466)
+  uses `POST /api/v3/en/lessons/{id}/gentts/`. Availability depends on the account
+  and service. A queued request may take time to produce playable audio.
+* **Kokoro** uses [a local model](../docs/launchd.md#install-optional-kokoro-narration).
+  Listen to the synthetic sample first. The worker reads the lesson text in
+  memory, synthesizes speech on the Mac and attaches the MP3 to that lesson.
+  Limits are 60,000 UTF-8 bytes of text and 64 MiB of MP3 audio.
+
+The browser posts a single-use form to `/publish/audio/{course}/{lesson}`.
+The worker checks ownership, privacy, editability and audio state on LingQ.
+It rechecks the text and audio before attaching local speech. It never
+automatically switches providers. A pending or ambiguous write blocks
+resubmission. Inspect the LingQ lesson and refresh the catalog before
+considering any further action. A positive duration confirms audio presence
+only. Listen to verify the voice and alignment.
+
 ## Review discovery results
 
 After [collecting catalog metadata](../README.md#discover-books-and-recordings),
@@ -119,11 +146,12 @@ to LingQ.
 
 Update the dashboard, analytics and any scheduled database readers together.
 Run `go run ./cmd/analytics init -db .lingq/analytics.sqlite` to apply
-schema 016 before starting the new dashboard. With `APIKey` and
+schema 017 before starting the new dashboard. With `APIKey` and
 `LINGQ_ANALYTICS_DB` configured, refresh one discovered title without uploading.
 
 ```sh
 python3 lingq_catalog.py --book body-on-the-rocks-denise-kirby
+python3 lingq_catalog.py --book storybookscanada-0067
 ```
 
 Replace the example slug with the last path component of its English e-Reader

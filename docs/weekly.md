@@ -33,7 +33,7 @@ the configured zone. The file is `reports/weekly-YYYY-MM-DD.json`.
    for rights or matching conflicts and `missing` for unavailable signals.
    The `possible_duplicate` flag covers possible or confirmed duplicates and
    unresolved catalog matches. Missing coverage never proves a gap.
-4. Review `graded` for new or changed English e-Reader listings. Each
+4. Review `graded` for new or changed English e-Reader and Storybooks Canada listings. Each
    row includes the title, author when known, catalog link and private review
    path. These titles stay separate from audiobook matching, scoring and
    freshness checks. A catalog listing grants no redistribution rights.
