@@ -11,9 +11,9 @@ try {
   await page.context().route(url => url.origin !== dashboard, route =>
     route.fulfill({contentType:'text/html', body:'<!doctype html><title>Offline</title>'}))
 
-  async function openLingQ(title, path) {
+  const tableRow = title => page.getByRole('row').filter({hasText:title})
+  async function openLingQ(row, path) {
     const url = 'https://www.lingq.com/en/learn/en/web/' + path
-    const row = page.getByRole('row').filter({hasText:title})
     const link = row.locator(`a[href="${url}"]`)
     await expect(link).toBeVisible()
     await expect(link).toHaveAccessibleName(/LingQ/)
@@ -55,13 +55,13 @@ try {
   await expect(page.getByLabel('开始日期')).toHaveValue('2023-01-01')
   await expect(search).toHaveValue('Taylor')
   await page.getByText('清除').click()
-  await openLingQ('Alice <script>', 'library/course/1')
+  await openLingQ(tableRow('Alice <script>'), 'library/course/1')
   const course = page.locator('a[href="/courses/1"]')
   await expect(course).toHaveAccessibleName(/Alice/)
   await course.focus()
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(dashboard + '/courses/1')
-  await openLingQ('Down the rabbit hole', 'reader/101')
+  await openLingQ(tableRow('Down the rabbit hole'), 'reader/101')
   const chapters = page.getByRole('table',{name:'章节与音频'})
   await expect(chapters).toContainText('Demo Chapter')
   await expect(chapters).toContainText('demo.mp3')
@@ -118,8 +118,38 @@ try {
     decodeURIComponent(url.hash) === '#source-storybookscanada:en:0006')
   await page.getByRole('link',{name:/English e-Reader/}).click()
   await expect(page.getByRole('link',{name:/Rain at Sea/})).toHaveAttribute('href','https://english-e-reader.net/book/rain-at-sea')
+  const duplicate = page.locator('.graded-row').filter({hasText:'Rain at Sea'})
+  await expect(duplicate.locator('.graded-match')).toHaveText('可能重复')
+  await expect(duplicate.locator('time')).toContainText('2024-01-02 00:15 SGT')
+  await expect(duplicate.locator('a[href^="/publish/"]')).toHaveCount(0)
+  await openLingQ(duplicate, 'library/course/702')
+  await openLingQ(duplicate, 'reader/703')
   const previewPath = '/publish/reader/morning-ferry'
   await expect(page.locator('.graded-row a.graded-upload')).toHaveAttribute('href',previewPath)
+  // Simulate a scheduled check completing while the user is looking at the list.
+  const pending = page.locator('.graded-row').filter({hasText:'Morning Ferry'})
+  const update = await page.evaluate(() => {
+    const copy = document.documentElement.cloneNode(true)
+    const target = copy.querySelector('[id="source-englishereader:morning-ferry"]')
+    const match = copy.querySelector('.graded-row:has(.graded-match)')
+    for (const part of ['.graded-check','.graded-links']) {
+      target.querySelector(part).replaceWith(match.querySelector(part).cloneNode(true))
+    }
+    copy.querySelector('.graded-summary div:nth-child(2) dd').textContent = '2'
+    return copy.outerHTML
+  })
+  await page.route(page.url(), route => route.fulfill({contentType:'text/html', body:update}), {times:1})
+  const filterInput = page.locator('.discover-filters input[name=q]')
+  await filterInput.fill('unsent search')
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(pending.locator('.graded-match')).toHaveText('可能重复')
+  await expect(pending.locator('a.graded-upload')).toHaveCount(0)
+  await expect(pending.locator('a[href$="/course/702"]')).toHaveCount(1)
+  await expect(page.locator('.graded-summary div:nth-child(2) dd')).toHaveText('2')
+  await expect(filterInput).toHaveValue('unsent search')
+  await expect(filterInput).toBeFocused()
+  await filterInput.fill('')
+
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
   await expect(ranked).toHaveCount(0)
   await page.getByLabel('审核状态').selectOption('ranked')
@@ -162,7 +192,7 @@ try {
   await page.getByRole('link',{name:'热度排行'}).click()
   await page.getByRole('link',{name:'课时',exact:true}).click()
   await expect(page.getByText('A second chapter')).toBeVisible()
-  await openLingQ('A second chapter', 'reader/102')
+  await openLingQ(tableRow('A second chapter'), 'reader/102')
   await page.getByRole('link',{name:'7 天'}).click()
   await expect(page.getByText(/有效日间隔 0/)).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
@@ -195,9 +225,10 @@ try {
   await expect(graded.locator('.graded-row')).toHaveCount(2)
   const row = graded.locator('.graded-row').filter({hasText:'Rain at Sea'})
   await expect(row.locator('a.graded-upload, a[href^="/publish/"]')).toHaveCount(0)
-  await expect(row).toContainText('可能重复')
+  await expect(row.locator('.graded-match')).toHaveText('可能重复')
   await expect(row).not.toContainText('授权待核实')
-  await expect(row.locator('time')).toHaveText(/2024-01-02/)
+  await expect(row.locator('time')).toHaveAttribute('datetime','2024-01-01T16:15:00Z')
+  await expect(row.locator('time')).toContainText('2024-01-02 00:15 SGT')
   await expect(row.locator('a[href$="/course/702"]')).toHaveAttribute('hx-boost','false')
   await expect(row.locator('a[href$="/reader/703"]')).toHaveAttribute('rel','noopener noreferrer')
   const catalog = graded.getByRole('link',{name:/Rain at Sea/})

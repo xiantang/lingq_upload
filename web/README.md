@@ -132,11 +132,17 @@ inspect source measurements, [difficulty](../docs/difficulty.md), LingQ
 coverage and blockers. English e-Reader titles have their own list and stay
 outside audiobook rankings.
 
-On [English e-Reader](http://127.0.0.1:8765/discovery?state=graded), the date
-beside each title is the last public LingQ lookup in Singapore time. A course
-or lesson link is a possible match. The search does not establish that two
-recordings or editions are identical. Incomplete and unsearched entries
+[Graded readers](http://127.0.0.1:8765/discovery?state=graded) show the
+last saved public LingQ search time in Singapore time. **可能重复** links to a
+potentially matching public course or lesson and hides the upload action.
+Inspect the link to compare editions. Incomplete and unsearched entries
 stay separate from completed searches. No result grants sharing rights.
+
+[Enable the Mac timer](../docs/launchd.md#schedule-public-duplicate-checks)
+to check new and expired titles automatically. Visible discovery pages read
+saved results every minute and when the tab becomes visible. Opening more
+tabs adds no LingQ searches. With JavaScript off, reload to see new results.
+Uploads still perform a fresh public check at confirmation.
 
 The **已私有上传** links point to the local course details. These require
 upload history, an EPUB under its book slug in `LINGQ_MEDIA_ROOT`, confirmed

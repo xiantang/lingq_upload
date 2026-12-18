@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 import requests
 
 from lingq_catalog import (
+    CatalogUnavailable,
     PublicCheck,
     check_public_title,
     main,
@@ -138,6 +139,56 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(second.args[0], SEARCH)
         self.assertEqual(second.kwargs["params"], {**first.kwargs["params"], "page": 2})
 
+    def test_sweep_paces_every_request_including_pages_and_aliases(self):
+        events = []
+
+        def search(url, *, params, **kwargs):
+            events.append((params["q"], params["type"], params["page"]))
+            if params["q"] == "Beacon":
+                return page(course("Beacon"))
+            if params["type"] == "content":
+                return page()
+            if params["page"] == 1:
+                return page(course("Other"), following="?page=2")
+            return page(course("Another", item_id=22), previous="?page=1")
+
+        self.get.side_effect = search
+        check = check_public_title(KEY, "Harbor", aliases=["Beacon"],
+                                   before_request=lambda: events.append("pace"))
+        self.assertEqual(check, PublicCheck("match", 21))
+        self.assertEqual(events, [
+            "pace", ("Harbor", "collection", 1), "pace", ("Harbor", "collection", 2),
+            "pace", ("Harbor", "content", 1), "pace", ("Beacon", "collection", 1),
+        ])
+
+    def test_sweep_can_abort_before_the_next_get(self):
+        pace = Mock(side_effect=[None, RuntimeError("budget")])
+        self.get.return_value = page()
+        with self.assertRaisesRegex(RuntimeError, "budget"):
+            check_public_title(KEY, "Beacon", before_request=pace)
+        self.get.assert_called_once()
+
+    def test_sweep_outages_are_sanitized_and_never_retried(self):
+        for response, status, seconds in (
+            (requests.Timeout(KEY), None, None),
+            (Mock(status_code=429, headers={"Retry-After": " 120 "}), 429, 120),
+            (Mock(status_code=503, headers={"Retry-After": "0"}), 503, None),
+            (Mock(status_code=403, headers={"Retry-After": KEY}), 403, None),
+            (Mock(status_code=200, json=Mock(side_effect=ValueError(KEY))), 200, None),
+        ):
+            with self.subTest(status=status):
+                self.get.reset_mock()
+                self.get.side_effect = [response]
+                with self.assertRaises(CatalogUnavailable) as raised:
+                    check_public_title(KEY, TITLE, raise_on_unavailable=True)
+                self.assertEqual(raised.exception.status_code, status)
+                self.assertEqual(raised.exception.retry_after_seconds, seconds)
+                self.assertNotIn(KEY, str(raised.exception))
+                self.get.assert_called_once()
+        self.get.side_effect = [page(course(status="pending"))]
+        self.assertEqual(check_public_title(KEY, TITLE, raise_on_unavailable=True),
+                         PublicCheck("incomplete"))
+
     def test_rejects_untrusted_or_looping_next_without_forwarding_key(self):
         for url in ("https://outside.invalid/?page=2", SEARCH + "?page=1"):
             with self.subTest(url=url):
@@ -248,14 +299,14 @@ class PublicCheckStorageTests(unittest.TestCase):
                                             (link, TITLE, "match", 21, None)])
 
     @patch("lingq_catalog.requests.get")
-    def test_upload_records_duplicate_and_incomplete_before_blocking(self, get):
+    def test_incomplete_upload_search_cannot_erase_previous_match(self, get):
         get.side_effect = [page(), page(lesson(TITLE, collectionId=21)), requests.Timeout(KEY)]
         with self.assertRaisesRegex(UploadValidationError, "/library/course/21"):
             require_no_public_duplicate(KEY, "Private label", aliases=iter([TITLE]), source_url=BOOK)
         self.assertEqual(self.rows(), [(BOOK, TITLE, "match", 21, 35)])
         with self.assertRaisesRegex(UploadValidationError, "Cannot verify"):
             require_no_public_duplicate(KEY, TITLE, source_url=BOOK)
-        self.assertEqual(self.rows(), [(BOOK, TITLE, "incomplete", None, None)])
+        self.assertEqual(self.rows(), [(BOOK, TITLE, "match", 21, 35)])
         get.side_effect = None
         get.return_value = page()
         require_no_public_duplicate(KEY, TITLE, source_url=BOOK)
@@ -263,6 +314,49 @@ class PublicCheckStorageTests(unittest.TestCase):
         timestamp = self.db.execute("SELECT checked_at FROM graded_catalog_checks").fetchone()[0]
         datetime.strptime(timestamp, "%Y-%m-%dT%H:%M:%S.%fZ")
         self.assertEqual(len(timestamp), 27)
+
+    def checked_at(self):
+        return self.db.execute("SELECT checked_at FROM graded_catalog_checks").fetchone()[0]
+
+    def test_sweep_compare_and_save_keeps_newer_manual_results(self):
+        def sweep(check, expected):
+            return save_public_check(self.path, BOOK, TITLE, check, expected_checked_at=expected)
+
+        self.assertTrue(sweep(PublicCheck("incomplete"), None))
+        self.assertTrue(sweep(PublicCheck("no_match"), self.checked_at()))
+        previous = self.checked_at()
+        self.assertTrue(save_public_check(self.path, BOOK, TITLE, PublicCheck("match", 78)))
+        manual = self.checked_at()
+        self.assertFalse(sweep(PublicCheck("no_match"), None))
+        self.assertFalse(sweep(PublicCheck("no_match"), previous))
+        self.assertFalse(sweep(PublicCheck("incomplete"), manual))
+        self.assertEqual(self.checked_at(), manual)
+        self.assertEqual(self.rows(), [(BOOK, TITLE, "match", 78, None)])
+
+    def test_sweep_requires_exact_current_title_even_if_normalization_matches(self):
+        self.db.execute("""
+            INSERT INTO discovery_history(candidate_id, retrieved_at, entry)
+            SELECT candidate_id, '2026-01-02T00:00:00Z',
+                   json_set(entry, '$.metadata.title', 'Lost Pearl')
+            FROM discovery_history WHERE candidate_id='book'
+        """)
+        self.db.commit()
+        self.assertFalse(save_public_check(self.path, BOOK, TITLE, PublicCheck("no_match"),
+                                           expected_checked_at=None))
+        self.assertEqual(self.rows(), [])
+
+    @patch("dotenv.load_dotenv")
+    @patch("lingq_catalog.requests.get")
+    def test_failed_cli_refresh_preserves_positive_match_and_original_date(self, get, _env):
+        self.assertTrue(save_public_check(self.path, BOOK, TITLE, PublicCheck("match", 21, 35)))
+        original = self.checked_at()
+        os.environ["APIKey"] = KEY
+        get.side_effect = requests.Timeout(KEY)
+        with patch("builtins.print") as output:
+            self.assertEqual(main(["--book", "the-lost--pearl"]), 1)
+        output.assert_called_once_with("incomplete")
+        self.assertEqual(self.rows(), [(BOOK, TITLE, "match", 21, 35)])
+        self.assertEqual(self.checked_at(), original)
 
     def test_batch_saves_only_a_known_canonical_discovery_pair(self):
         check = PublicCheck("match", public_lesson_id=35)

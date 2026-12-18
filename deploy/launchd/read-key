@@ -1,5 +1,5 @@
 #!/bin/zsh -f
-# This helper is invoked only for an explicitly confirmed dashboard action.
+# Used by confirmed dashboard actions and the optional public catalog timer.
 set -eu
 unset APIKey
 credentials="$HOME/.config/lingq/env.zsh"
