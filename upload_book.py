@@ -256,10 +256,20 @@ def load_metadata(metadata_path, overrides=None):
         'author': data.get('author', ''),
         "source": book_source(data),
     }
-    
-    # Validate required fields
-    if not metadata['title']:
+    if not isinstance(metadata["title"], str) or not metadata["title"].strip():
         raise ValueError("metadata.json missing required field: 'title'")
+    if metadata["source"] == "English-e-reader":
+        # Legacy downloads use the book slug as the directory name.
+        slug = basename(os.path.dirname(os.path.abspath(metadata_path)))
+        metadata["catalog_url"] = (
+            data.get("sourceURL") or data.get("source_url") or
+            f"https://english-e-reader.net/book/{slug}"
+        )
+        # Older downloader metadata sometimes omits the provider suffix
+        # and retains only "Book - Author". Always search the book itself.
+        work, sep, author = metadata["title"].rpartition(" - ")
+        if sep and work.strip() and author.strip() == metadata["author"]:
+            metadata["work_title"] = work.strip()
     
     # Clean tags (remove HTML entities, limit to 9)
     cleaned_tags = []
@@ -340,9 +350,10 @@ def extract_cover_from_epub(book_obj, output_dir):
         return None
 
 
-def create_collections(title, description, tags, level, sourceURL, *, attempt=None, aliases=()):
+def create_collections(title, description, tags, level, sourceURL, *, attempt=None, aliases=(),
+                       catalog_url=None):
     status = upload_status()
-    lingq_catalog.require_no_public_duplicate(key, title, aliases=aliases)
+    lingq_catalog.require_no_public_duplicate(key, title, aliases=aliases, source_url=catalog_url)
     url = "https://www.lingq.com/api/v3/en/collections/"
     tags.append("book")
     body = {
@@ -624,10 +635,12 @@ def main():
                 _record_book(attempt, headings, lessons, cover)
             logger.info(f"Creating collection: {title}")
             aliases = list(args.search_title)
-            if "original_title" in metadata:
-                aliases.append(metadata["original_title"])
+            for field in ("original_title", "work_title"):
+                if field in metadata:
+                    aliases.append(metadata[field])
             collectionID = create_collections(
-                title, description, tags, level, source_url, attempt=attempt, aliases=aliases
+                title, description, tags, level, source_url, attempt=attempt, aliases=aliases,
+                catalog_url=metadata.get("catalog_url"),
             )
             logger.info(f"Collection created (ID: {collectionID})")
 

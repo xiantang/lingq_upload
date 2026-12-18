@@ -139,6 +139,31 @@ class UploadPolicyTests(unittest.TestCase):
                     self.assertEqual(stopped.exception.code, 1)
                     self.assertIn("/library/course/21", logs.output[-1])
 
+    def test_reader_preflight_passes_catalog_identity_and_bare_title(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp) / "rain-at-sea-pat-lane"
+            root.mkdir()
+            (root / "metadata.json").write_text(
+                '{"title":"Rain at Sea - Pat Lane","source":"English-e-reader","author":"Pat Lane"}'
+            )
+            (root / "story.epub").touch()
+            (root / "chapter.mp3").write_bytes(b"audio")
+            chapter = Mock(content="<p>Sample text</p>")
+            chapter.get_name.return_value = "sample.xhtml"
+            book = Mock()
+            book.get_items_of_type.return_value = [chapter]
+            with patch("sys.argv", ["book", str(root), "--title", "Custom label"]), \
+                    patch.object(upload_book.epub, "read_epub", return_value=book), \
+                    patch("lingq_catalog.require_no_public_duplicate", side_effect=ValueError) as preflight, \
+                    self.assertLogs(upload_book.logger, "ERROR"), self.assertRaises(SystemExit):
+                upload_book.main()
+            self.request.assert_not_called()
+            self.assertIn("Rain at Sea", preflight.call_args.kwargs["aliases"])
+            self.assertEqual(
+                preflight.call_args.kwargs["source_url"],
+                "https://english-e-reader.net/book/rain-at-sea-pat-lane",
+            )
+
     def test_book_defaults_to_private_through_metadata_updates(self):
         def respond(**request):
             if request["url"].endswith("/search/"):

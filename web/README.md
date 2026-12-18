@@ -63,6 +63,33 @@ inspect source measurements, [difficulty](../docs/difficulty.md), LingQ
 coverage and blockers. English e-Reader titles have their own list and stay
 outside audiobook rankings.
 
+On [English e-Reader](http://127.0.0.1:8765/discovery?state=graded), the date
+beside each title is the last public LingQ lookup in Singapore time. A course
+or lesson link is a possible match. The search does not establish that two
+recordings or editions are identical. Incomplete and unsearched entries
+stay separate from completed searches. No result grants sharing rights.
+
+The **已私有上传** links point to the local course details. These require
+upload history, an EPUB under its book slug in `LINGQ_MEDIA_ROOT`, confirmed
+chapter audio, and matching private lessons in the latest complete account
+snapshot. The list puts these courses first. Opening it sends no requests
+to LingQ.
+
+Update the dashboard, analytics and any scheduled database readers together.
+Run `go run ./cmd/analytics init -db .lingq/analytics.sqlite` to apply
+schema 016 before starting the new dashboard. With `APIKey` and
+`LINGQ_ANALYTICS_DB` configured, refresh one discovered title without uploading.
+
+```sh
+python3 lingq_catalog.py --book body-on-the-rocks-denise-kirby
+```
+
+Replace the example slug with the last path component of its English e-Reader
+link. Use `--search-title` for an alternate spelling. The uploader also
+records checks for recognized books when history is enabled, even if a
+match stops the upload. A fresh discovery alone does not mark a book as
+checked.
+
 To include [reviewed pairs](../docs/ranking.md#review-one-pair), repeat
 `-review` for each private file or directory. The dashboard reads visible
 `*.json` files directly inside each directory. Use regular files and avoid

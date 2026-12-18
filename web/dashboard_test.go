@@ -130,6 +130,7 @@ func TestDashboard(t *testing.T) {
 	if os.Getenv("LINGQ_BROWSER_TEST") == "1" {
 		dir := t.TempDir()
 		discoveryFixture(t, db, dir)
+		insertGradedMatch(t, dbPath)
 		server := httptest.NewServer(dashboard.New(db, Handler(db, dir)))
 		defer server.Close()
 		cmd := exec.Command("node", "browser-test.mjs", server.URL)
