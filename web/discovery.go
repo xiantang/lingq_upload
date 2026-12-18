@@ -19,20 +19,47 @@ import (
 )
 
 type discoveryView struct {
-	Works, Pairs, Eligible, Unmatched int
-	Query, State, Band                string
-	Latest                            string
-	Groups                            []discoveryGroup
-	Sources                           []ranking.Source
-	Week                              weekly.Report
-	Graded                            []gradedBook
-	GradedCount                       int
-	GradedLatest                      string
-	Stale, GradedStale                bool
+	Works, Pairs, Eligible, Unmatched            int
+	Query, State, Band                           string
+	Latest                                       string
+	Groups                                       []discoveryGroup
+	Sources                                      []ranking.Source
+	Week                                         weekly.Report
+	Graded                                       []gradedBook
+	GradedCount                                  int
+	GradedChecked, GradedMatched, GradedUploaded int
+	GradedLatest                                 string
+	Stale, GradedStale                           bool
 }
 
 type gradedBook struct {
-	ID, Title, Author, URL string
+	ID, Title, Author, URL                          string
+	Result, CheckedAt                               string
+	PublicCourseID, PublicLessonID, PrivateCourseID int64
+}
+
+// addGraded keeps the counts scoped to the visible search results. An
+// unfinished lookup and a private upload are independent of a public match.
+func (d *discoveryView) addGraded(book gradedBook, check storage.GradedCheck, now time.Time) {
+	if check.Title == book.Title {
+		book.PrivateCourseID = check.PrivateCourseID
+		if book.PrivateCourseID > 0 {
+			d.GradedUploaded++
+		}
+		if at, err := time.Parse(time.RFC3339, check.CheckedAt); err == nil && !at.After(now) {
+			book.Result = check.Result
+			book.CheckedAt = at.In(time.FixedZone("SGT", 8*3600)).Format(time.DateOnly)
+			if book.Result == "match" || book.Result == "no_match" {
+				d.GradedChecked++
+			}
+			if book.Result == "match" {
+				d.GradedMatched++
+				book.PublicCourseID = check.PublicCourseID
+				book.PublicLessonID = check.PublicLessonID
+			}
+		}
+	}
+	d.Graded = append(d.Graded, book)
 }
 
 type discoveryGroup struct {
@@ -183,16 +210,32 @@ func (p *page) loadDiscovery(ctx context.Context, db *storage.Store, query strin
 	matches := func(fields ...string) bool {
 		return q == "" || strings.Contains(strings.ToLower(strings.Join(fields, " ")), q)
 	}
-	if (d.State == "" || d.State == "graded") && d.Band == "" {
+	if d.GradedCount > 0 && (d.State == "" || d.State == "graded") && d.Band == "" {
+		checks, err := db.GradedChecks(ctx)
+		if err != nil {
+			return http.StatusInternalServerError
+		}
 		for _, e := range entries {
 			if e.Source != "englishereader" {
 				continue
 			}
 			doc := e.Document
 			if matches(doc.Title, doc.Author, doc.Candidate.ID) {
-				d.Graded = append(d.Graded, gradedBook{doc.Candidate.ID, doc.Title, doc.Author, e.SourceURL})
+				d.addGraded(gradedBook{
+					ID: doc.Candidate.ID, Title: doc.Title, Author: doc.Author, URL: e.SourceURL,
+				}, checks[e.SourceURL], now)
 			}
 		}
+		// Pin the user's private copies without disturbing catalog order within each group.
+		slices.SortStableFunc(d.Graded, func(a, b gradedBook) int {
+			if (a.PrivateCourseID > 0) == (b.PrivateCourseID > 0) {
+				return 0
+			}
+			if a.PrivateCourseID > 0 {
+				return -1
+			}
+			return 1
+		})
 	}
 	// Preserve the CLI's ordering within every group, including tied scores.
 	for _, group := range []struct {

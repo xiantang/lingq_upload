@@ -95,12 +95,37 @@
 {{if .Graded}}
 <section class="discovery-group" data-state="graded">
 <h2>English e-Reader <span>{{len .Graded}}</span></h2>
-<p>分级读物 · {{.GradedLatest}} SGT{{if .GradedStale}} · 数据已超过 36 小时{{end}}。书目仅供选题，版权与热度待核实，不参与录音配对或评分。</p>
+<p>分级读物 · {{.GradedLatest}} SGT{{if .GradedStale}} · 数据已超过 36 小时{{end}}。书目不参与录音配对或评分。</p>
+<div class="notice graded-notice" role="note">
+<strong>版权授权待核实</strong>。LingQ 公开目录中的匹配记录和私有上传均不代表获得了分享授权。按书名核查可能遗漏其他译名或版本。
+</div>
 <div class="card">
+<dl class="graded-summary" aria-label="当前筛选结果">
+<div><dt>已查 LingQ</dt><dd>{{num .GradedChecked}}</dd></div>
+<div><dt>可能重复</dt><dd>{{num .GradedMatched}}</dd></div>
+<div><dt>已私有上传</dt><dd>{{num .GradedUploaded}}</dd></div>
+</dl>
 {{range .Graded}}
-<div id="source-{{.ID}}" class="discovery-source">
-<div>{{$title := .Title}}{{with catalogURL .URL}}<a class="lingq-link" href="{{.}}" target="_blank" rel="noopener noreferrer" hx-boost="false">{{$title}}{{template "external-icon"}}</a>{{else}}{{$title}}{{end}}
-<small>{{.Author}}</small></div><span class="badge">授权待核实</span></div>
+<article id="source-{{.ID}}" class="discovery-source graded-row">
+<div>
+<h3>{{$title := .Title}}{{with catalogURL .URL}}<a class="lingq-link" href="{{.}}" target="_blank" rel="noopener noreferrer" hx-boost="false">{{$title}}{{template "external-icon"}}</a>{{else}}{{$title}}{{end}}</h3>
+{{with .Author}}<small>{{.}}</small>{{end}}
+</div>
+<div class="graded-check">
+<span class="sr-only">LingQ 公开目录</span>
+{{if eq .Result "match"}}<span class="badge graded-match">可能重复</span>
+{{else if eq .Result "no_match"}}<span class="badge graded-clear">未找到同名公开内容</span>
+{{else if eq .Result "incomplete"}}<span class="badge graded-partial">核查未完成</span>
+{{else}}<span class="badge">尚未核查</span>{{end}}
+{{with .CheckedAt}}<time datetime="{{.}}"><span class="sr-only">核查日期</span>{{.}}</time>{{end}}
+</div>
+{{if or (eq .Result "match") (gt .PrivateCourseID 0)}}
+<div class="graded-links">
+{{if eq .Result "match"}}{{template "lingq-course" .PublicCourseID}}{{template "lingq-reader" .PublicLessonID}}{{end}}
+{{if gt .PrivateCourseID 0}}<a class="link" href="/courses/{{.PrivateCourseID}}" aria-label="已私有上传，查看《{{.Title}}》的课程详情">已私有上传</a>{{end}}
+</div>
+{{end}}
+</article>
 {{end}}
 </div></section>
 {{end}}

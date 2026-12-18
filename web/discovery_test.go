@@ -120,6 +120,52 @@ func discoveryGET(t *testing.T, h http.Handler, path string, want int) string {
 	return body
 }
 
+func insertGradedMatch(t *testing.T, path string) {
+	t.Helper()
+	const sql = `INSERT INTO graded_catalog_checks
+		(source_url,title,checked_at,result,public_course_id,public_lesson_id)
+		VALUES ('https://english-e-reader.net/book/rain-at-sea','Rain at Sea',
+			'2024-01-01T16:15:00.000000Z','match',702,703);`
+	if out, err := exec.Command("sqlite3", "-init", os.DevNull, path, sql).CombinedOutput(); err != nil {
+		t.Fatalf("insert graded check: %v %s", err, out)
+	}
+}
+
+func TestGradedCheckDisplay(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "catalog.sqlite")
+	db, err := storage.Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	discoveryFixture(t, db, dir)
+	h := Handler(db, dir)
+	get := func() string { return discoveryGET(t, h, "?state=graded&q=Pat+Lane", http.StatusOK) }
+	if body := get(); !strings.Contains(body, "尚未核查") || strings.Contains(body, "未找到同名公开内容") {
+		t.Fatal("unsearched books must not imply an empty search")
+	}
+	insertGradedMatch(t, path)
+	body := get()
+	for _, text := range []string{"可能重复", "版权授权待核实", "2024-01-02",
+		"https://www.lingq.com/en/learn/en/web/library/course/702",
+		"https://www.lingq.com/en/learn/en/web/reader/703"} {
+		if !strings.Contains(body, text) {
+			t.Errorf("missing %q", text)
+		}
+	}
+	for result, label := range map[string]string{"incomplete": "核查未完成", "no_match": "未找到同名公开内容"} {
+		sql := fmt.Sprintf("UPDATE graded_catalog_checks SET result='%s',public_course_id=NULL,public_lesson_id=NULL", result)
+		if err := exec.Command("sqlite3", "-init", os.DevNull, path, sql).Run(); err != nil {
+			t.Fatal(err)
+		}
+		body = get()
+		if !strings.Contains(body, label) || strings.Contains(body, "/course/702") ||
+			strings.Contains(body, "/reader/703") || strings.Count(body, "授权待核实") != 1 {
+			t.Errorf("incorrect display for %s", result)
+		}
+	}
+}
+
 func TestDiscoveryReport(t *testing.T) {
 	db, err := storage.Open(context.Background(), filepath.Join(t.TempDir(), "catalog.sqlite"))
 	if err != nil {
