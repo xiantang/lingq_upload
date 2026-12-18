@@ -237,6 +237,14 @@ def save_public_check(db_path, source_url, title, check: PublicCheck, *, aliases
         ) from None
 
 
+class DuplicateTitle(UploadValidationError):
+    """A public LingQ search found a possible title match."""
+
+
+class IncompleteSearch(UploadValidationError):
+    """The public catalog could not be checked completely."""
+
+
 def require_no_public_duplicate(key: str, title: str, *, aliases=(), source_url=None) -> None:
     """Persist the lookup before blocking a duplicate or an incomplete search."""
     # The lookup and recorder must see the same aliases even for a one-shot iterator.
@@ -258,9 +266,9 @@ def require_no_public_duplicate(key: str, title: str, *, aliases=(), source_url=
             links.append(f"{_WEB}/library/course/{check.public_course_id}")
         if check.public_lesson_id:
             links.append(f"{_WEB}/reader/{check.public_lesson_id}")
-        raise UploadValidationError(f"Public LingQ duplicate found. Review {' '.join(links)}")
+        raise DuplicateTitle(f"Public LingQ duplicate found. Review {' '.join(links)}")
     if check.result != "no_match":
-        raise UploadValidationError("Cannot verify the public LingQ catalog. Upload stopped.")
+        raise IncompleteSearch("Cannot verify the public LingQ catalog. Upload stopped.")
 
 
 def main(argv=None):

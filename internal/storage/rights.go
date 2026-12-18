@@ -45,6 +45,8 @@ type RightsCourse struct {
 	Decision          string        `json:"decision"`
 	Remediation       string        `json:"remediation"`
 	Assets            []RightsAsset `json:"assets"`
+	HasAudio          bool          `json:"-"` // Positive evidence from Publication, never supplied by a review.
+	HasCover          bool          `json:"-"`
 	territoryMismatch bool
 	rawScope          string
 }
@@ -66,17 +68,30 @@ type RightsAsset struct {
 
 var rightsAssets = []string{"text", "edition", "translation", "audio", "cover"}
 
-const rightsCatalog = `,
+const rightsReviewable = `,
 shared AS (
     SELECT course_id, count(*) AS shared_lessons FROM current_lessons
     WHERE visibility='shared' GROUP BY course_id
 ), reviewable AS (
     SELECT account_id, run_id, course_id, title, visibility, remote_date, coalesce(shared_lessons,0) AS shared_lessons
     FROM current_courses LEFT JOIN shared USING(course_id)
-), eligible AS (
+)`
+
+const rightsCatalog = rightsReviewable + `, eligible AS (
     SELECT * FROM reviewable
     WHERE visibility='shared' OR shared_lessons>0
 )`
+
+// A review before sharing is always scoped to one explicit course. Use the
+// same selection when reading the export and checking it under the write lock.
+func rightsCatalogFor(courseID int64) string {
+	if courseID == 0 {
+		return rightsCatalog
+	}
+	return rightsReviewable + fmt.Sprintf(`, eligible AS (
+    SELECT * FROM reviewable WHERE course_id=%d
+)`, courseID)
+}
 
 // The ordered JSON inventory is a string here, then replaced by its hash.
 // Include private lessons and recorded fingerprints, excluding popularity
@@ -106,12 +121,25 @@ const rightsInventory = `(SELECT json_group_array(` + rightsCourseJSON + `)
 
 // Rights reports review coverage. Neither a source name nor visibility confers clearance.
 func (db *Store) Rights(ctx context.Context) (RightsReport, error) {
+	return db.rights(ctx, 0)
+}
+
+// RightsForCourse exports one current English course for review, including
+// private and external courses outside the usual shared inventory.
+func (db *Store) RightsForCourse(ctx context.Context, courseID int64) (RightsReport, error) {
+	if courseID < 1 {
+		return RightsReport{}, errors.New("expected a positive course ID")
+	}
+	return db.rights(ctx, courseID)
+}
+
+func (db *Store) rights(ctx context.Context, courseID int64) (RightsReport, error) {
 	var snapshot struct {
 		RightsReport
 		Run string `json:"run_id"`
 		CatalogSync
 	}
-	raw, err := db.run(ctx, dashboardSync+rightsCatalog+`
+	raw, err := db.run(ctx, dashboardSync+rightsCatalogFor(courseID)+`
 SELECT json_object(`+syncFields+`,
     'run_id', (SELECT run_id FROM latest),
     'account_id', (SELECT account_id FROM latest),
@@ -125,6 +153,9 @@ SELECT json_object(`+syncFields+`,
 		return RightsReport{}, errors.New("invalid rights inventory")
 	}
 	report := snapshot.RightsReport
+	if courseID != 0 && len(report.Courses) != 1 {
+		return RightsReport{}, errors.New("course missing from current English catalog")
+	}
 	report.runID = snapshot.Run
 	report.Sync = snapshot.CatalogSync
 	if err := report.summarize(); err != nil {
@@ -266,6 +297,19 @@ func (c *RightsCourse) summarize() error {
 // ImportRights applies an owner-reviewed JSON file atomically. Missing courses
 // and assets are preserved. Catalog metadata and summary counts are ignored.
 func (db *Store) ImportRights(ctx context.Context, data []byte) error {
+	return db.importRights(ctx, data, 0)
+}
+
+// ImportCourseRights applies only a review exported for this exact course.
+// The scope is mandatory even for an initial unverified note.
+func (db *Store) ImportCourseRights(ctx context.Context, courseID int64, data []byte) error {
+	if courseID < 1 {
+		return errors.New("expected a positive course ID")
+	}
+	return db.importRights(ctx, data, courseID)
+}
+
+func (db *Store) importRights(ctx context.Context, data []byte, courseID int64) error {
 	var doc RightsReport
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
@@ -273,7 +317,10 @@ func (db *Store) ImportRights(ctx context.Context, data []byte) error {
 		doc.AccountID <= 0 || len(doc.Courses) == 0 {
 		return errors.New("expected a rights document with account_id and courses")
 	}
-	current, err := db.Rights(ctx)
+	if courseID != 0 && (len(doc.Courses) != 1 || doc.Courses[0].ID != courseID || doc.Courses[0].Scope == "") {
+		return errors.New("expected one review with the requested course ID and exported scope")
+	}
+	current, err := db.rights(ctx, courseID)
 	if err != nil {
 		return err
 	}
@@ -327,7 +374,7 @@ func (db *Store) ImportRights(ctx context.Context, data []byte) error {
 	// succeeds. A single unmatched edit aborts the entire transaction.
 	query := `BEGIN IMMEDIATE;
 CREATE TEMP TABLE applied (n INTEGER CONSTRAINT stale_or_unknown_rights_review CHECK(n=%d));
-` + strings.TrimPrefix(dashboardCatalog, "PRAGMA query_only=ON;") + rightsCatalog + `
+` + strings.TrimPrefix(dashboardCatalog, "PRAGMA query_only=ON;") + rightsCatalogFor(courseID) + `
 INSERT INTO rights_reviews(account_id, course_id, asset, review)
 SELECT c.account_id,c.course_id,j.value->>'$.review.asset',j.value->'$.review'
 FROM json_each(CAST(X'%x' AS TEXT)) j

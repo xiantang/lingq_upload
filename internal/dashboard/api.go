@@ -32,6 +32,12 @@ func New(db *storage.Store, assets http.Handler) http.Handler {
 			http.Error(w, "local access only", http.StatusForbidden)
 			return
 		}
+		// Only the opt-in publisher can accept form submissions. The API
+		// and all ordinary dashboard routes remain read-only.
+		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/publish/") {
+			assets.ServeHTTP(w, r)
+			return
+		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			http.Error(w, "read only", http.StatusMethodNotAllowed)

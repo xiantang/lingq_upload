@@ -1,5 +1,6 @@
 // Run against the disposable catalog from TestDashboard.
 import { chromium, expect } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 const browser = await chromium.launch({channel:process.env.CHROME_CHANNEL || undefined})
 try {
   const page = await browser.newPage()
@@ -31,6 +32,8 @@ try {
   await page.waitForFunction(() => !!window.htmx)
   await page.getByText('下一页').click()
   await expect(page.getByText('Garden')).toBeVisible()
+  // The dashboard moves focus to main after HTMX finishes swapping pages.
+  await expect(page.locator('#main')).toBeFocused()
   const search = page.getByRole('searchbox')
   await search.fill('Alice')
   await search.press('Enter')
@@ -194,6 +197,59 @@ try {
   await blocked.locator('.discovery-reasons > summary').click()
   await expect(blocked.getByText(/LingQ catalog comparison has a duplicate/)).toBeVisible()
   expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  // Stage files on the disposable server. Never invoke the LingQ uploader.
+  const writes = []
+  phone.on('request', request => {
+    if (request.method() === 'POST') writes.push(request.url())
+  })
+  await phone.getByRole('navigation').locator('a[href="/publish"]').click()
+  await expect(phone).toHaveURL(dashboard + '/publish')
+  const upload = phone.locator('form[action="/publish/upload"]')
+  const book = upload.locator('select[name="book"]')
+  await expect(book).toBeDisabled()
+  const stage = phone.locator('form[action="/publish/stage"]')
+  await expect(stage).toHaveAttribute('enctype', 'multipart/form-data')
+  await stage.locator('input[name="files"]').setInputFiles([
+    {name:'metadata.json', mimeType:'application/json', buffer:Buffer.from('{"title":"Test <Garden>"}')},
+    {name:'book.epub', mimeType:'application/epub+zip', buffer:await readFile(process.argv[3])},
+    {name:'01.mp3', mimeType:'audio/mpeg', buffer:Buffer.from('synthetic track')},
+  ])
+  await stage.getByRole('button', {name:'保存到服务器'}).click()
+  await expect(upload).toContainText('私密（Private）')
+  await expect(book).toHaveAttribute('required', '')
+  await expect(book).toContainText('Test <Garden>')
+  await expect(book).toBeEnabled()
+  await expect(book).toHaveValue(/^[a-f0-9]{64}$/)
+  await expect(upload.locator('input[name="confirm"]')).toHaveAttribute('required', '')
+  await expect(upload.locator('input[name="confirm"]')).not.toBeChecked()
+  await expect(upload.locator('input[value="shared"],input[value="external"]')).toHaveCount(0)
+  expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+
+  await phone.goto(dashboard + '/courses/2')
+  await phone.locator('a[href="/publish/course/2"]').click()
+  const visibility = phone.locator('form[action="/publish/course/2"]')
+  const choice = value => visibility.locator('input[type="radio"][name="visibility"][value="'+value+'"]')
+  await expect(choice('private')).toBeChecked()
+  await expect(choice('shared')).toBeDisabled()
+  await choice('external').check()
+  await expect(choice('external')).toBeChecked()
+  await expect(visibility.locator('input[name="confirm"]')).toHaveAttribute('required', '')
+  await expect(visibility.locator('input[name="confirm"]')).not.toBeChecked()
+  expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+
+  // A local review alone must never submit or preselect a public release.
+  await phone.locator('details.publish-review > summary').click()
+  const evidence = phone.locator('form[action="/publish/review/2"]')
+  await evidence.locator('input[name="reviewer"]').fill('Synthetic reviewer')
+  await evidence.locator('input[name="source"]').fill('Test fixture')
+  await evidence.locator('textarea[name="evidence"]').fill('Synthetic permission for all five assets')
+  await evidence.locator('input[name="confirm"]').check()
+  expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await evidence.getByRole('button', {name:'保存审核记录'}).click()
+  await expect(choice('private')).toBeChecked()
+  await expect(choice('shared')).toBeEnabled()
+  await expect(visibility.locator('input[name="confirm"]')).not.toBeChecked()
+  expect(writes).toEqual([dashboard + '/publish/stage', dashboard + '/publish/review/2'])
   await phone.close()
 } finally {
   await browser.close()

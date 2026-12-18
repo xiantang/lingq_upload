@@ -1,7 +1,9 @@
 package web
 
 import (
+	"archive/zip"
 	"context"
+	"io"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"lingq_upload/internal/dashboard"
+	"lingq_upload/internal/publishing"
 	"lingq_upload/internal/storage"
 )
 
@@ -131,13 +134,69 @@ func TestDashboard(t *testing.T) {
 		dir := t.TempDir()
 		discoveryFixture(t, db, dir)
 		insertGradedMatch(t, dbPath)
-		server := httptest.NewServer(dashboard.New(db, Handler(db, dir)))
+		// A private course with no evidence must offer visibility controls
+		// without allowing a submission to the shared library.
+		b.RunID, b.ObservedAt = "browser", b.ObservedAt.Add(time.Second)
+		position := int64(1)
+		b.Lessons = append(b.Lessons, storage.Lesson{
+			ID: 201, CourseID: 2, Title: "First seed", Visibility: "private", ChapterPosition: &position,
+		})
+		if err := db.Import(ctx, b); err != nil {
+			t.Fatal(err)
+		}
+		media := t.TempDir()
+		t.Setenv("APIKey", "")
+		t.Setenv("LINGQ_MEDIA_ROOT", media)
+		publisher, err := publishing.New(db, dbPath, t.TempDir(), media)
+		if err != nil {
+			t.Fatal(err)
+		}
+		server := httptest.NewServer(dashboard.New(db, HandlerWithPublisher(db, publisher, dir)))
 		defer server.Close()
-		cmd := exec.Command("node", "browser-test.mjs", server.URL)
+		cmd := exec.Command("node", "browser-test.mjs", server.URL, browserEPUB(t))
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("browser: %v\n%s", err, out)
 		}
+		books, err := publishing.Books(media)
+		if err != nil || len(books) != 1 || books[0].Title != "Test <Garden>" || books[0].Tracks != 1 {
+			t.Fatalf("browser staging did not produce the expected local book: %+v, %v", books, err)
+		}
+		batch, review, err := db.Publication(ctx, 2)
+		if err != nil || !publishing.Shareable(review) || batch.Courses[0].Visibility != "private" || publisher.Latest(1).State != "" {
+			t.Fatalf("expected a locally reviewed private course and no LingQ operation: %v", err)
+		}
 	}
+}
+
+func browserEPUB(t *testing.T) string {
+	t.Helper()
+	filename := filepath.Join(t.TempDir(), "fixture.epub")
+	file, err := os.Create(filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := zip.NewWriter(file)
+	for _, member := range []struct{ name, data string }{
+		{"mimetype", "application/epub+zip"},
+		{"META-INF/container.xml", `<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>`},
+		{"book.opf", `<package><manifest><item href="one.xhtml" id="one" media-type="application/xhtml+xml"/></manifest></package>`},
+		{"one.xhtml", "<p>First seed</p>"},
+	} {
+		entry, err := w.Create(member.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(entry, member.data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return filename
 }
 
 func TestRightsRegisterRemainsPrivate(t *testing.T) {

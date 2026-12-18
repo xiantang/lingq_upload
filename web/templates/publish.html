@@ -1,0 +1,132 @@
+{{define "publish"}}
+<div class="publish">
+{{if .Course.ID}}
+<a class="link" href="/courses/{{.Course.ID}}">← 课程详情</a>
+<h1 class="mt-5">管理可见范围</h1>
+{{else}}
+<div class="report-head">
+<h1>上传课程</h1>
+<a class="link" href="/uploads">查看上传记录 →</a>
+</div>
+{{end}}
+
+{{with .Message}}<p role="status" class="notice">{{.}}</p>{{end}}
+{{if .Job.State}}
+<section class="card publish-job" role="status" aria-label="最近操作">
+<div class="publish-row">
+<strong>最近操作</strong>{{if gt .Job.CourseID 0}}<span>课程 {{.Job.CourseID}}</span>{{end}}
+{{if .Job.Target}}<span class="badge">目标 · {{visibility .Job.Target}}</span>{{end}}
+{{if .Job.Started}}<span class="note">{{local .Job.Started}} SGT</span>{{end}}
+</div>
+<p class="result {{.Job.State}}">{{.Job.Message}}</p>
+<div class="publish-row">
+{{if .Job.Running}}<a class="link" hx-boost="false" href="{{if .Course.ID}}/publish/course/{{.Course.ID}}{{else}}/publish{{end}}">刷新进度</a>{{end}}
+{{if gt .Job.CourseID 0}}{{template "lingq-course" .Job.CourseID}}<a class="link" href="/courses/{{.Job.CourseID}}">课程详情 →</a>{{end}}
+</div>
+</section>
+{{end}}
+
+{{if .Course.ID}}
+<section class="card publish-panel">
+<h2>{{or .Course.Title "未命名课程"}}</h2>
+<div class="publish-row">
+<span>ID {{.Course.ID}}</span><span>{{.LessonCount}} 节课</span>
+<span>当前 {{template "badge" .Course.Visibility}}</span>
+<span class="decision {{.Course.Decision}}">版权{{decision .Course.Decision}}</span>
+<a class="link" href="/reviews/{{.Course.ID}}">核对版权证据 →</a>
+{{template "lingq-course" .Course.ID}}
+</div>
+{{if eq .Course.Visibility "pending"}}<p class="notice">LingQ 正在审核这门课程，尚未确认公开分享。</p>{{end}}
+<form action="/publish/course/{{.Course.ID}}" method="post" hx-boost="false" autocomplete="off">
+<input type="hidden" name="token" value="{{.ChangeToken}}">
+<fieldset>
+<legend>课程和全部课时的可见范围</legend>
+<div class="publish-options">
+<label>
+<input type="radio" name="visibility" value="private" required {{if and (ne .Course.Visibility "external") (ne .Course.Visibility "shared")}}checked{{end}}>
+<span><strong>私密（Private）</strong><small>仅自己可见，适合个人学习。</small></span>
+</label>
+<label>
+<input type="radio" name="visibility" value="external" {{if eq .Course.Visibility "external"}}checked{{end}}>
+<span><strong>外部（External）</strong><small>每节课都需要可核实的外部媒体链接。含已上传音频的课程不能使用此方式。</small></span>
+</label>
+<label>
+<input type="radio" name="visibility" value="shared" {{if eq .Course.Visibility "shared"}}checked{{end}} {{if not .Shareable}}disabled{{end}}>
+<span><strong>分享（Shared）</strong><small>{{if not .Shareable}}请先核实全部素材的全球商业分享授权。{{end}}提交后可能需要 LingQ 审核。</small></span>
+</label>
+</div>
+</fieldset>
+<label class="publish-confirm"><input type="checkbox" name="confirm" value="yes" required>我确认将以上设置应用于这门课程及全部 {{.LessonCount}} 节课。</label>
+<button type="submit" {{if or .Job.Running (not .ChangeToken) (not .LessonCount)}}disabled{{end}}>保存可见范围</button>
+</form>
+</section>
+
+<details class="card publish-review">
+<summary>记录人工版权审核</summary>
+<form action="/publish/review/{{.Course.ID}}" method="post" hx-boost="false" autocomplete="off">
+<input type="hidden" name="token" value="{{.ReviewToken}}">
+<p>逐项核对原文、版本或改编、翻译、录音和封面。只有证据完整且允许全球商业再分发时才可提交。保存审核不会改变课程的可见范围。同步后，课程或课时的可见范围发生变化时，需要重新核对授权。</p>
+<div class="publish-fields">
+<label>审核人<input type="text" name="reviewer" required></label>
+<label>授权地区（全球）<input type="text" name="territories" value="worldwide" readonly></label>
+</div>
+<label>素材来源<input type="text" name="source" required placeholder="写明具体版本、录音及其他素材的出处"></label>
+<label>授权证据<textarea name="evidence" rows="3" required aria-describedby="evidence-note" placeholder="按素材列出可核查的许可条款或授权记录编号"></textarea></label>
+<p id="evidence-note" class="note">有权限访问看板的设备可查看审核记录。请勿填写密钥、私人联系方式、本机路径或带凭据的链接。</p>
+<label>署名要求（选填）<input type="text" name="attribution"></label>
+<fieldset>
+<legend>仅勾选确定不存在的素材</legend>
+<p class="publish-warning">请对照实际课时逐项核实。已经上传的录音或封面必须提供授权证据。若有任何素材的权限不明，请暂缓提交。</p>
+<div class="publish-absent">
+<label><input type="checkbox" name="absent_edition" value="yes">无单独版本或改编</label>
+<label><input type="checkbox" name="absent_translation" value="yes">无翻译</label>
+<label><input type="checkbox" name="absent_audio" value="yes" {{if .HasAudio}}disabled{{end}}>{{if .HasAudio}}已检测到录音{{else}}无录音{{end}}</label>
+<label><input type="checkbox" name="absent_cover" value="yes" {{if .HasCover}}disabled{{end}}>{{if .HasCover}}已检测到封面{{else}}无封面{{end}}</label>
+</div>
+</fieldset>
+<label class="publish-confirm"><input type="checkbox" name="confirm" value="yes" required>我已逐项审核并确认，以上证据覆盖全部使用的素材，允许在 LingQ 全球商业分享，且已满足署名和平台要求。</label>
+<button type="submit" {{if or .Job.Running (not .ReviewToken)}}disabled{{end}}>保存审核记录</button>
+</form>
+</details>
+{{else}}
+<div class="publish-grid">
+<section class="card publish-panel">
+<h2><span class="publish-step">1</span>准备课程文件</h2>
+<p>一次选齐同一本书的文件，先保存到看板服务器。已经备好文件的书可直接进入<a class="link" href="#upload-private" hx-boost="false">第 2 步</a>。</p>
+<form action="/publish/stage" method="post" enctype="multipart/form-data" hx-boost="false">
+<input type="hidden" name="token" value="{{.StageToken}}">
+<label class="publish-files">选择课程文件
+<input type="file" name="files" accept=".json,.epub,.mp3,.jpg,.jpeg,.png" multiple required aria-describedby="book-files">
+</label>
+<ul id="book-files">
+<li>1 个 EPUB 和 1 份 metadata.json</li>
+<li>1–256 个 MP3，按章节顺序编号</li>
+<li>封面可选，命名为 cover.jpg 或 cover.png</li>
+<li>文件总大小不超过 1 GiB</li>
+</ul>
+<button type="submit" class="publish-secondary" {{if or .Job.Running (not .StageToken)}}disabled{{end}}>保存到服务器</button>
+</form>
+</section>
+
+<section class="card publish-panel" id="upload-private">
+<h2><span class="publish-step">2</span>上传到 LingQ</h2>
+<p>新课程及所有课时均设为私密。上传后可在课程详情中管理可见范围。</p>
+<form action="/publish/upload" method="post" hx-boost="false" autocomplete="off">
+<input type="hidden" name="token" value="{{.UploadToken}}">
+<label>已备好的书 · {{len .Books}} 本
+<select name="book" required {{if not .Books}}disabled{{end}}>
+<option value="">{{if .Books}}选择一本书{{else}}请先准备课程文件{{end}}</option>
+{{range .Books}}<option value="{{.ID}}" {{if eq .ID $.Selected}}selected{{end}}>{{.Title}} · {{.Tracks}} 段音频</option>{{end}}
+</select>
+</label>
+{{range .Books}}{{if eq .ID $.Selected}}<p class="publish-selected">刚刚保存了《{{.Title}}》</p>{{end}}{{end}}
+<div class="publish-row">可见范围 <span class="badge">私密（Private）</span></div>
+<p>上传前会检查 LingQ 公开目录。发现可能重复的内容或核查未完成时，上传将停止。</p>
+<label class="publish-confirm"><input type="checkbox" name="confirm" value="yes" required {{if not .Books}}disabled{{end}}>我已核对所选书籍和音频，确认创建一门私密课程。</label>
+<button type="submit" {{if or .Job.Running (not .UploadToken) (not .Books)}}disabled{{end}}>上传私密课程</button>
+</form>
+</section>
+</div>
+{{end}}
+</div>
+{{end}}

@@ -176,4 +176,31 @@ func TestAnalyticsCLI(t *testing.T) {
 		days[0].Delta != nil || days[1].Delta == nil || *days[1].Delta != 7 || days[1].Changed != 1 {
 		t.Fatalf("unexpected restored history: %s", report)
 	}
+
+	// A private course can be reviewed explicitly without joining the shared audit.
+	payload := `{"AccountID":1,"RunID":"private","Status":"complete","ObservedAt":"2026-01-03T15:00:00Z",
+	  "Courses":[{"ID":43,"Language":"en","Title":"Second book","Visibility":"private"}]}`
+	if err := os.WriteFile(input, []byte(payload), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run("import", "-db", restored, "-file", input)
+	var private storage.RightsReport
+	single := run("rights", "-db", restored, "-course", "43")
+	if err := json.Unmarshal([]byte(single), &private); err != nil || len(private.Courses) != 1 ||
+		private.Courses[0].ID != 43 || private.Courses[0].Scope == "" || len(private.Courses[0].Assets) != 5 {
+		t.Fatalf("unexpected scoped export: %s", single)
+	}
+	private.Courses[0].Assets[0].Source = "Private work"
+	data, err := json.Marshal(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(input, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	run("review-rights", "-db", restored, "-course", "43", "-file", input)
+	if !strings.Contains(run("rights", "-db", restored, "-course", "43"), "Private work") ||
+		strings.Contains(run("rights", "-db", restored), "Second book") {
+		t.Fatal("private review missing or exposed in public inventory")
+	}
 }

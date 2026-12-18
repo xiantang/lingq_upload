@@ -1,0 +1,10 @@
+#!/bin/zsh -f
+# This helper is invoked only for an explicitly confirmed dashboard action.
+set -eu
+unset APIKey
+credentials="$HOME/.config/lingq/env.zsh"
+[[ -f "$credentials" && -O "$credentials" && ! -L "$credentials" &&
+   $(/usr/bin/stat -f %Lp "$credentials") == 600 ]] || exit 78
+source "$credentials" >/dev/null
+[[ -n ${APIKey:-} ]] || exit 78
+print -rn -- "$APIKey"

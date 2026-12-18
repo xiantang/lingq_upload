@@ -1,4 +1,4 @@
-// Command dashboard serves the read-only catalog locally and to configured Tailscale devices.
+// Command dashboard serves the catalog locally and to configured Tailscale devices.
 package main
 
 import (
@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"lingq_upload/internal/dashboard"
+	"lingq_upload/internal/publishing"
 	"lingq_upload/internal/storage"
 	"lingq_upload/web"
 )
@@ -28,6 +29,7 @@ func main() {
 		log.Fatal("cannot clear sync credential")
 	}
 	path := flag.String("db", ".lingq/analytics.sqlite", "existing local SQLite database")
+	publishDir := flag.String("publish-dir", "", "enable confirmed course actions using this private worker directory")
 	port := flag.Int("port", 8765, "HTTP port")
 	address := flag.String("tailscale-ip", "", "optional local Tailscale IPv4 address")
 	peers := flag.String("peer", "", "comma-separated Tailscale IPv4 addresses of allowed devices")
@@ -50,13 +52,27 @@ func main() {
 	if err != nil {
 		log.Fatal("cannot open dashboard database; check permissions and schema version")
 	}
-	if err := serve(ctx, *port, *address, *peers, db, reviews...); err != nil {
+	var publisher *publishing.Service
+	if *publishDir != "" {
+		writer, err := storage.Open(ctx, *path)
+		if err != nil {
+			log.Fatal("cannot open publishing storage")
+		}
+		publisher, err = publishing.New(writer, *path, *publishDir, os.Getenv("LINGQ_MEDIA_ROOT"))
+		if err != nil {
+			log.Fatal("invalid dashboard publishing configuration")
+		}
+	}
+	if err := serve(ctx, *port, *address, *peers, db, publisher, reviews...); err != nil {
 		log.Fatal(err)
 	}
 }
 
 func endpointsFor(port int, address, peers string, db *storage.Store, reviews ...string) (map[string]http.Handler, error) {
-	router := dashboard.New(db, web.Handler(db, reviews...))
+	return endpointsWithPublisher(port, address, peers, db, nil, reviews...)
+}
+func endpointsWithPublisher(port int, address, peers string, db *storage.Store, publisher *publishing.Service, reviews ...string) (map[string]http.Handler, error) {
+	router := dashboard.New(db, web.HandlerWithPublisher(db, publisher, reviews...))
 	app := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Prevent FileServer from resolving encoded dot segments outside /assets/.
 		// Also avoid directory listings and index redirects that echo the query.
@@ -100,8 +116,8 @@ func (serverLog) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func serve(ctx context.Context, port int, address, peers string, db *storage.Store, reviews ...string) error {
-	endpoints, err := endpointsFor(port, address, peers, db, reviews...)
+func serve(ctx context.Context, port int, address, peers string, db *storage.Store, publisher *publishing.Service, reviews ...string) error {
+	endpoints, err := endpointsWithPublisher(port, address, peers, db, publisher, reviews...)
 	if err != nil {
 		return err
 	}
@@ -174,6 +190,10 @@ func peerHandler(address, peers string, port int, local http.Handler) (http.Hand
 			return
 		}
 		// Forward only validated requests to the loopback-only dashboard handler.
+		// protected already validated the original remote Origin and Host.
+		if r.Method == http.MethodPost && r.Header.Get("Origin") == "http://"+r.Host {
+			r.Header.Set("Origin", "http://127.0.0.1")
+		}
 		r.Host = "127.0.0.1"
 		local.ServeHTTP(w, r)
 	}), nil

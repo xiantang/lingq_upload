@@ -90,7 +90,10 @@ directory. Use `go run ./cmd/review assess -file path/to/metadata.json` to
 check [redistribution evidence](docs/eligibility.md) offline. The
 [private review CLI](docs/approvals.md) verifies local files, shows the
 catalog comparison and records human approvals and revocations in SQLite.
-The dashboard stays read-only. All upload scripts still require private visibility.
+The dashboard defaults to read-only. [Enable course uploads](docs/launchd.md#enable-course-uploads)
+to stage books, upload privately, and manage course visibility from an authorized
+device. The upload scripts always create private courses. Changing visibility
+requires a separate confirmed action.
 
 ## Local analytics storage
 

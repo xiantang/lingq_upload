@@ -1,4 +1,4 @@
-// Package web renders the local read-only analytics dashboard.
+// Package web renders local analytics and optional publishing forms.
 package web
 
 import (
@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"lingq_upload/internal/publishing"
 	"lingq_upload/internal/ranking"
 	"lingq_upload/internal/storage"
 )
@@ -32,6 +33,8 @@ type overview struct {
 }
 
 type page struct {
+	CanPublish bool
+	Publishing *publishView
 	analysis
 	lessonList
 	inspection
@@ -118,7 +121,17 @@ func decode(raw string, err error, dest any) bool {
 // Handler serves embedded assets and dashboard pages. The enclosing dashboard
 // handler supplies host validation and security headers for every request.
 func Handler(db *storage.Store, reviews ...string) http.Handler {
+	return HandlerWithPublisher(db, nil, reviews...)
+}
+
+// HandlerWithPublisher adds explicit form actions only when a worker is configured.
+func HandlerWithPublisher(db *storage.Store, publisher *publishing.Service, reviews ...string) http.Handler {
 	mux := http.NewServeMux()
+	if publisher != nil {
+		h := &publishHandler{db: db, service: publisher, nonces: make(map[string]grant)}
+		mux.Handle("/publish", h)
+		mux.Handle("/publish/", h)
+	}
 	mux.Handle("/assets/", http.FileServer(http.FS(files)))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -126,7 +139,7 @@ func Handler(db *storage.Store, reviews ...string) http.Handler {
 			return
 		}
 		ctx := r.Context()
-		p := page{Section: r.URL.Path}
+		p := page{Section: r.URL.Path, CanPublish: publisher != nil}
 		status := http.StatusOK
 		switch p.Section {
 		case "/", "/courses", "/uploads":
