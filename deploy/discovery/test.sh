@@ -1,10 +1,14 @@
 #!/bin/zsh -f
-# Offline tests. No actual launchd jobs, credentials or network clients.
+# Offline tests. Use a fake launchctl and local files for every provider.
 set -eu
 umask 077
 cd "${0:A:h}"
 sandbox=$(mktemp -d)
 trap 'rm -rf "$sandbox"' EXIT
+# Build with the caller's Go toolchain before isolating HOME and PATH.
+unset APIKey
+mkdir "$sandbox/bin"
+GOPROXY=off go build -o "$sandbox/bin" ../../cmd/discover ../../cmd/weekly
 export HOME=$sandbox PATH="$sandbox:/usr/bin:/bin" APIKey=never-expose-this
 unset DISCOVERY_ENGLISHEREADER
 dir="$HOME/Discovery Test"
@@ -247,3 +251,46 @@ if "$dir/discovery.sh" upload; then exit 1; fi
 [[ ! -e $plist && ! -e $HOME/loaded && -f $db ]]
 check 'SELECT count(*) FROM job_schedules WHERE enabled=1;' 0
 print 'Discovery scheduler tests passed'
+
+# Exercise the installed schedule with real binaries and a fresh production
+# schema. Only provider requests are replaced by local catalog snapshots.
+dir="$HOME/Saturday Test"
+mkdir "$dir"
+db="$dir/analytics.sqlite"
+cp "$HOME/bin/weekly" "$dir/weekly"
+print '<h2>Top 100 EBooks last 7 days</h2><ol><li><a href="/ebooks/7">Lantern (10)</a></li></ol>' > "$dir/chart.html"
+cat > "$dir/reader.xml" <<'XML'
+<urlset xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"><url>
+<loc>https://english-e-reader.net/book/spring"</loc>
+<image:image><image:title>Book cover of Spring by Pat Lee</image:title></image:image>
+</url></urlset>
+XML
+cat > "$dir/discover" <<'OFFLINE'
+#!/bin/sh
+[ -z "${APIKey:-}" ] || exit 1
+case "$1" in
+    gutenberg) exec "$HOME/bin/discover" "$@" -offline -days 7 -file chart.html ;;
+    englishereader) exec "$HOME/bin/discover" "$@" -file reader.xml ;;
+    match|rank) exec "$HOME/bin/discover" "$@" ;;
+    *) exit 1 ;;
+esac
+OFFLINE
+chmod +x "$dir/discover"
+# Import the same chart first to exercise replay without any account data.
+"$HOME/bin/discover" gutenberg -offline -days 7 -file "$dir/chart.html" -db "$db" >/dev/null
+zone=Asia/Singapore
+DISCOVERY_TZ=$zone DISCOVERY_LIMIT=12 DISCOVERY_ENGLISHEREADER=1 DISCOVERY_WEEKLY=1 ./install.sh "$dir"
+clock '2032-03-20 07:30'
+dispatch
+dispatch
+check "SELECT count(*) FROM job_runs WHERE result='success';" 4
+check 'SELECT count(*) FROM discovery_history;' 2
+for kind in matches discovery weekly; do
+    report="$dir/reports/$kind-2032-03-20.json"
+    [[ $(stat -f %Lp "$report") == 600 ]]
+done
+check "SELECT json_extract(CAST(readfile('$report') AS TEXT), '$.graded[0].id');" 'englishereader:spring'
+check "SELECT json_extract(CAST(readfile('$report') AS TEXT), '$.unresolved[0].source.id');" 'gutenberg:7'
+check "SELECT json_array_length(CAST(readfile('$report') AS TEXT), '$.eligible');" 0
+./disable.sh
+print 'Saturday CLI end-to-end test passed'
