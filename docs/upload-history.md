@@ -84,7 +84,12 @@ book validation errors and failed profile checks happen before recording.
 
 Before rerunning a command, inspect the target in LingQ for an existing course
 or partial upload. The uploader saves acknowledged course and lesson IDs as
-it goes. It performs no automatic retries, duplicate prevention or cleanup.
+it goes. It performs no automatic retries or cleanup.
+The book and ELI uploaders search for public title matches before creating
+a course, including shared lessons within other courses. A match or an
+unavailable search stops the attempt before a write. The search ignores
+private items and external suggestions, so check earlier private uploads
+separately. See [book upload options](../README.md#3-upload-to-lingq-python).
 Catalog syncs can show courses without local attempts. A sync alone cannot
 establish an upload time or a successful local upload.
 
