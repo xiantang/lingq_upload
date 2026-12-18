@@ -17,6 +17,7 @@ import (
 
 	"lingq_upload/internal/candidate"
 	"lingq_upload/internal/discovery"
+	"lingq_upload/internal/publishing"
 	"lingq_upload/internal/ranking"
 	"lingq_upload/internal/storage"
 )
@@ -141,17 +142,33 @@ func TestGradedCheckDisplay(t *testing.T) {
 	discoveryFixture(t, db, dir)
 	h := Handler(db, dir)
 	get := func() string { return discoveryGET(t, h, "?state=graded&q=Pat+Lane", http.StatusOK) }
-	if body := get(); !strings.Contains(body, "尚未核查") || strings.Contains(body, "未找到同名公开内容") {
+	if body := get(); !strings.Contains(body, "尚未核查") || strings.Contains(body, "未找到同名公开内容") ||
+		strings.Contains(body, "上次核查时间") {
 		t.Fatal("unsearched books must not imply an empty search")
 	}
 	insertGradedMatch(t, path)
 	body := get()
-	for _, text := range []string{"可能重复", "版权授权待核实", "2024-01-02",
+	for _, text := range []string{`class="badge graded-match">可能重复`, "版权授权待核实",
+		`datetime="2024-01-01T16:15:00Z"`, "2024-01-02 00:15 SGT",
 		"https://www.lingq.com/en/learn/en/web/library/course/702",
 		"https://www.lingq.com/en/learn/en/web/reader/703"} {
 		if !strings.Contains(body, text) {
 			t.Errorf("missing %q", text)
 		}
+	}
+	if strings.Contains(body, "上传前会再次查重") {
+		t.Error("read-only dashboard advertised uploads")
+	}
+	service, err := publishing.New(db, path, t.TempDir(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h = HandlerWithPublisher(db, service, dir)
+	body = get()
+	const upload = "/publish/reader/rain-at-sea"
+	if !strings.Contains(body, "公开课程或课时") || !strings.Contains(body, "上传前会再次查重") ||
+		strings.Contains(body, upload) {
+		t.Error("publisher must explain and block a possible duplicate")
 	}
 	for result, label := range map[string]string{"incomplete": "核查未完成", "no_match": "未找到同名公开内容"} {
 		sql := fmt.Sprintf("UPDATE graded_catalog_checks SET result='%s',public_course_id=NULL,public_lesson_id=NULL", result)
@@ -159,7 +176,8 @@ func TestGradedCheckDisplay(t *testing.T) {
 			t.Fatal(err)
 		}
 		body = get()
-		if !strings.Contains(body, label) || strings.Contains(body, "/course/702") ||
+		if !strings.Contains(body, label) || !strings.Contains(body, "2024-01-02 00:15 SGT") ||
+			!strings.Contains(body, upload) || strings.Contains(body, "graded-match") || strings.Contains(body, "/course/702") ||
 			strings.Contains(body, "/reader/703") || strings.Count(body, "授权待核实") != 1 {
 			t.Errorf("incorrect display for %s", result)
 		}

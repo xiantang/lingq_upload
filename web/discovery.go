@@ -52,7 +52,7 @@ func (d *discoveryView) addGraded(book gradedBook, check storage.GradedCheck, no
 		}
 		if at, err := time.Parse(time.RFC3339, check.CheckedAt); err == nil && !at.After(now) {
 			book.Result = check.Result
-			book.CheckedAt = at.In(time.FixedZone("SGT", 8*3600)).Format(time.DateOnly)
+			book.CheckedAt = at.UTC().Format(time.RFC3339)
 			if book.Result == "match" || book.Result == "no_match" {
 				d.GradedChecked++
 			}

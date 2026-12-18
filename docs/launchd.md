@@ -253,6 +253,40 @@ does not cancel a job. If the service stops mid-operation, verify the outcome
 on LingQ and in the upload history before trying again. To turn off writes,
 reinstall with the same listener settings and `DASHBOARD_PUBLISH=0`.
 
+### Schedule public duplicate checks
+
+The Mac can refresh duplicate badges while the dashboard is closed. Use the
+private service directory, schema 017 or later, the publisher virtualenv and
+the same owner-only credential file as the snapshot job. The timer operates
+independently of dashboard write access and the discovery schedule.
+
+```sh
+deploy/launchd/catalog-checks.sh install "$dir"
+deploy/launchd/catalog-checks.sh status
+```
+
+The user LaunchAgent starts on load and wakes every 30 minutes while the Mac
+is awake and the user is logged in. It searches the public LingQ English
+catalog for up to 40 due English e-Reader and Storybooks Canada entries. It
+checks new titles first, then the oldest results. Completed searches are due
+again after 24 hours. Incomplete searches are due after three hours. An
+incomplete search cannot erase an earlier match. A fresh title change or a
+concurrent upload check invalidates an older background result.
+
+Each run spaces GET requests by at least 1.5 seconds, including pagination,
+with a budget of 240 requests and 15 minutes before starting another request.
+A transport or HTTP failure stops the batch and pauses it for at least 30
+minutes, honoring a longer numeric Retry-After. A per-database lock prevents
+overlapping sweeps. This job never uploads a book or changes a course.
+
+Reinstall the agent after changing the search or worker code. Inspect the
+last exit status or disable the schedule with the following commands.
+
+```sh
+launchctl print "gui/$(id -u)/com.lingq-upload.catalog-checks" | grep -E 'state =|last exit code ='
+deploy/launchd/catalog-checks.sh disable
+```
+
 ### Install optional Kokoro narration
 
 Update the dashboard, publisher scripts and all database readers together.

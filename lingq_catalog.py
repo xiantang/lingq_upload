@@ -20,6 +20,7 @@ from upload_policy import UploadValidationError
 _SEARCH = "https://www.lingq.com/api/v3/en/search/"
 _WEB = "https://www.lingq.com/en/learn/en/web"
 _MAX_PAGES = 10
+_UNGUARDED = object()
 _LEVEL = re.compile(r"\s*\([ABC][12]\+?\)$", re.I)
 _BOOK = re.compile(r"https://english-e-reader\.net/book/([a-z0-9]+(?:-+[a-z0-9]+)*)")
 _STORY = re.compile(r"https://storybookscanada\.ca/stories/en/([0-9]{4})/")
@@ -111,19 +112,44 @@ def _page_number(link):
     return int(pages[0])
 
 
-def _search(key, query, kind, titles):
+class IncompleteSearch(UploadValidationError):
+    """The public catalog could not be checked completely."""
+
+
+class CatalogUnavailable(IncompleteSearch):
+    """A batch should pause. Expose no request, response body, or credentials."""
+
+    def __init__(self, status_code=None, retry_after_seconds=None):
+        super().__init__("The public LingQ catalog is unavailable.")
+        self.status_code = status_code
+        self.retry_after_seconds = retry_after_seconds
+
+
+def _search(key, query, kind, titles, before_request):
     seen = set()
     for page in range(1, _MAX_PAGES + 1):
-        response = requests.get(
-            _SEARCH,
-            params={"q": query, "type": kind, "page": page, "page_size": 100},
-            headers={"Authorization": key},
-            timeout=30,
-            allow_redirects=False,
-        )
+        if before_request is not None:
+            before_request()
+        try:
+            response = requests.get(
+                _SEARCH,
+                params={"q": query, "type": kind, "page": page, "page_size": 100},
+                headers={"Authorization": key},
+                timeout=30,
+                allow_redirects=False,
+            )
+        except requests.RequestException:
+            raise CatalogUnavailable() from None
         if response.status_code != 200:
-            raise ValueError
-        data = response.json()
+            retry = (getattr(response, "headers", None) or {}).get("Retry-After")
+            seconds = None
+            if isinstance(retry, str) and re.fullmatch(r"[0-9]{1,9}", retry.strip()):
+                seconds = int(retry) or None
+            raise CatalogUnavailable(response.status_code, seconds)
+        try:
+            data = response.json()
+        except (requests.RequestException, ValueError):
+            raise CatalogUnavailable(response.status_code) from None
         if not isinstance(data, dict) or not {"results", "next", "previous"} <= data.keys():
             raise ValueError
         rows = data["results"]
@@ -171,8 +197,9 @@ def _search(key, query, kind, titles):
     raise ValueError  # A bounded, unfinished search cannot clear the upload.
 
 
-def check_public_title(key: str, title: str, *, aliases=()) -> PublicCheck:
-    """Check every title and alias. Only a complete search can return no_match."""
+def check_public_title(key: str, title: str, *, aliases=(), before_request=None,
+                       raise_on_unavailable=False) -> PublicCheck:
+    """Check every title and alias. A sweep can pace GETs and stop on an outage."""
     if not isinstance(key, str) or not key.strip():
         return PublicCheck("incomplete")
     try:
@@ -190,9 +217,13 @@ def check_public_title(key: str, title: str, *, aliases=()) -> PublicCheck:
             queries.setdefault(normalized, normalized)
         for query in queries.values():
             for kind in ("collection", "content"):
-                match = _search(key, query, kind, titles)
+                match = _search(key, query, kind, titles, before_request)
                 if match:
                     return match
+    except CatalogUnavailable:
+        if raise_on_unavailable:
+            raise
+        return PublicCheck("incomplete")
     except (requests.RequestException, TypeError, ValueError):
         return PublicCheck("incomplete")
     return PublicCheck("no_match")
@@ -208,8 +239,11 @@ def _latest_book(db, source_url):
     return row[0] if row else None
 
 
-def save_public_check(db_path, source_url, title, check: PublicCheck, *, aliases=()) -> bool:
-    """Upsert only a known book, using its discovery title instead of uploader metadata."""
+def save_public_check(db_path, source_url, title, check: PublicCheck, *, aliases=(),
+                      expected_checked_at=_UNGUARDED) -> bool:
+    """Store a known book's result. Sweeps pass the exact previously seen timestamp
+    (None for a new row) to avoid replacing a more recent manual check.
+    """
     book = _BOOK.fullmatch(source_url) if isinstance(source_url, str) else None
     if not storybook_slug(source_url) and (not book or len(book[1]) > 255):
         return False
@@ -225,6 +259,18 @@ def save_public_check(db_path, source_url, title, check: PublicCheck, *, aliases
             db.execute("BEGIN IMMEDIATE")
             discovered_title = _latest_book(db, source_url)
             if not discovered_title or _normalize(discovered_title) not in searched:
+                return False
+            # BEGIN IMMEDIATE keeps the discovery and prior-result checks atomic
+            # with the upsert, without holding a lock during the HTTP search.
+            current = db.execute("""
+                SELECT checked_at, result FROM graded_catalog_checks
+                WHERE source_url = ? AND title = ?
+            """, (source_url, discovered_title)).fetchone()
+            if expected_checked_at is not _UNGUARDED:
+                previous = current[0] if current else None
+                if title != discovered_title or expected_checked_at != previous:
+                    return False
+            if current and current[1] == "match" and check.result == "incomplete":
                 return False
             now = datetime.now(timezone.utc).isoformat(timespec="microseconds")
             db.execute("""
@@ -247,10 +293,6 @@ def save_public_check(db_path, source_url, title, check: PublicCheck, *, aliases
 
 class DuplicateTitle(UploadValidationError):
     """A public LingQ search found a possible title match."""
-
-
-class IncompleteSearch(UploadValidationError):
-    """The public catalog could not be checked completely."""
 
 
 def require_no_public_duplicate(key: str, title: str, *, aliases=(), source_url=None) -> None:
@@ -304,7 +346,8 @@ def main(argv=None):
         if not title:
             parser.error("Book not found in discovery history.")
         check = check_public_title(key, title, aliases=args.search_title)
-        if not save_public_check(args.db, source, title, check):
+        saved = save_public_check(args.db, source, title, check)
+        if not saved and check.result != "incomplete":
             parser.error("The discovery entry changed. Refresh and try again.")
     except (sqlite3.Error, OSError, UploadValidationError):
         parser.error("Cannot refresh the catalog check. Check the database and run analytics init.")

@@ -34,7 +34,8 @@ restricted. Unknown licenses remain unknown.
 License declarations are source observations. They never set publication
 permission, quality, CEFR, popularity or a completed LingQ duplicate check.
 Stories appear in weekly changes outside the Gutenberg/LibriVox rankings.
-Refresh manually with the command above. The existing schedule is unchanged.
+Refresh the source catalog manually with the command above. The optional
+[duplicate timer](launchd.md#schedule-public-duplicate-checks) checks saved titles against LingQ. The existing schedule is unchanged.
 See [source information](https://storybookscanada.ca/about/source/).
 
 ## Prepare one story for private study

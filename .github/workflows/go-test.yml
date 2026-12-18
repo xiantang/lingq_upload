@@ -87,6 +87,7 @@ jobs:
       if: runner.os == 'macOS' && matrix.go-version == '1.23'
       run: |
         deploy/launchd/test.sh
+        deploy/launchd/catalog-checks-test.sh
         deploy/discovery/test.sh
 
     - name: Test dashboard navigation with Chrome
