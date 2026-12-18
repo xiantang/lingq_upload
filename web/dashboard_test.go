@@ -134,6 +134,27 @@ func TestDashboard(t *testing.T) {
 		dir := t.TempDir()
 		discoveryFixture(t, db, dir)
 		insertGradedMatch(t, dbPath)
+		// A second book by the same author lets the filtered results exercise
+		// both the public-match warning and a private preparation link.
+		readers, err := db.DiscoveryHistory(ctx, "englishereader:rain-at-sea")
+		if err != nil || len(readers) != 1 {
+			t.Fatalf("expected one browser reader fixture: %v", err)
+		}
+		const id, title = "englishereader:morning-ferry", "Morning Ferry"
+		const link = "https://english-e-reader.net/book/morning-ferry"
+		book := &readers[0]
+		book.WorkID, book.EditionID, book.SourceURL = id, id, link
+		book.Document.SourceURL, book.Document.Title = link, title
+		candidate := book.Document.Candidate
+		candidate.ID, candidate.Work.Title, candidate.Edition.Title = id, title, title
+		if err := db.ImportDiscovery(ctx, readers); err != nil {
+			t.Fatal(err)
+		}
+		const checkReader = `INSERT INTO graded_catalog_checks (source_url,title,checked_at,result)
+			VALUES ('` + link + `','` + title + `',strftime('%Y-%m-%dT%H:%M:%S.000000Z','now','-1 minute'),'no_match');`
+		if out, err := exec.Command("sqlite3", "-init", os.DevNull, dbPath, checkReader).CombinedOutput(); err != nil {
+			t.Fatalf("insert browser reader check: %v %s", err, out)
+		}
 		// A private course with no evidence must offer visibility controls
 		// without allowing a submission to the shared library.
 		b.RunID, b.ObservedAt = "browser", b.ObservedAt.Add(time.Second)

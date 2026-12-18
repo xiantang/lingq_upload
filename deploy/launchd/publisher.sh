@@ -15,11 +15,11 @@ if [[ ! -x $runtime/venv/bin/python ]]; then
   "${PYTHON:-python3}" -m venv "$runtime/venv"
 fi
 "$runtime/venv/bin/python" -m pip install --disable-pip-version-check -r requirements.txt
-for file in dashboard_upload upload_book upload_policy upload_history lingq_catalog update_lesson generate_timestamp; do
+for file in dashboard_upload prepare_reader upload_book upload_policy upload_history lingq_catalog update_lesson generate_timestamp; do
   install -m 600 "$file.py" "$runtime/$file.py"
 done
 install -m 700 deploy/launchd/read-key "$runtime/read-key"
 (
   cd "$runtime"
-  PATH=/usr/bin:/bin PYTHON_DOTENV_DISABLED=1 ./venv/bin/python -B -c 'import dashboard_upload, upload_book'
+  PATH=/usr/bin:/bin PYTHON_DOTENV_DISABLED=1 ./venv/bin/python -B -c 'import dashboard_upload, prepare_reader, upload_book'
 )

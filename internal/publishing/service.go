@@ -23,6 +23,7 @@ type Job struct {
 	AccountID       int64
 	CourseID        int64 `json:"course_id"`
 	Target, Started string
+	Reader          string `json:"reader,omitempty"`
 	State           string `json:"state"`
 	Running         bool
 	Message         string `json:"-"`
@@ -39,6 +40,7 @@ type Service struct {
 	upload                  func(context.Context, string, string, int64) Job
 	change                  func(context.Context, string, storage.Batch, string) (string, error)
 	refresh                 func(context.Context, string, int64) error
+	prepare                 func(context.Context, Reader, string) error
 }
 
 // New configures an opt-in worker. Merely starting the dashboard does not load credentials.
@@ -59,6 +61,7 @@ func New(db *storage.Store, database, runtime, media string) (*Service, error) {
 	s.credential = s.readKey
 	s.upload = s.runUpload
 	s.refresh = s.syncCatalog
+	s.prepare = s.downloadReader
 	data, err := os.ReadFile(filepath.Join(runtime, "latest.json"))
 	if err == nil {
 		if json.Unmarshal(data, &s.latest) != nil {
@@ -105,7 +108,10 @@ func Shareable(c storage.RightsCourse) bool {
 }
 
 var messages = map[string]string{
-	"running": "任务执行中，请稍后刷新。请勿重复提交。", "private": "已确认课程与全部课时均为私密。", "external": "已确认课程与全部课时均为外部链接。", "shared": "已确认课程与全部课时均已分享。",
+	"ready":          "文件已准备好，请核对课时后确认私密上传。",
+	"prepare_failed": "无法准备课时。请检查来源是否提供完整的 EPUB 和配套录音，或手动选择已核对的文件。",
+	"audio_gap":      "录音缺少部分原文，已停止上传。请更换完整录音。",
+	"running":        "任务执行中，请稍后刷新。请勿重复提交。", "private": "已确认课程与全部课时均为私密。", "external": "已确认课程与全部课时均为外部链接。", "shared": "已确认课程与全部课时均已分享。",
 	"pending": "已提交给 LingQ 审核。仍有内容待审核。", "duplicate": "已有同名课程、可能重复的公开内容或上传记录。已停止新建，请先核对。", "incomplete": "未能完成 LingQ 公开目录核查，已停止上传。",
 	"invalid":   "文件或章节不符合要求。请核对 EPUB、音轨和书籍信息。",
 	"uncertain": "无法确认完整结果。请先在 LingQ 和上传记录中核实，切勿直接重试。",
@@ -198,6 +204,30 @@ func (s *Service) execute(ctx context.Context, j Job, book, revision string) Job
 	if err != nil || account != j.AccountID {
 		j.State = "changed"
 		return j
+	}
+	if j.Reader != "" {
+		row, err := s.Reader(ctx, j.Reader)
+		if err != nil || row.Revision() != revision || row.Step() == "" {
+			j.State = "changed"
+			return j
+		}
+		if j.Target == "prepare" && row.Step() == "prepare" {
+			j.State = s.prepareReader(ctx, row)
+			return j
+		}
+		if j.Target != "private" || row.Step() != "upload" || row.Book.ID != book {
+			j.State = "changed"
+			return j
+		}
+	} else if book != "" {
+		// Local file uploads must enforce the same holds as discovery uploads.
+		if err := s.CheckAudio(ctx, book); err != nil {
+			j.State = "invalid"
+			if errors.Is(err, ErrAudioGap) {
+				j.State = "audio_gap"
+			}
+			return j
+		}
 	}
 	key, err := s.credential(ctx)
 	if err != nil {

@@ -283,6 +283,9 @@ a.discovery-source>span{color:#2458bf}
 .graded-links{justify-content:flex-end;gap:4px 14px}
 .graded-links .link,.graded-links .lingq-link{font-size:13px;display:inline-flex;align-items:center;min-height:32px}
 .graded-links .link{text-decoration:underline;text-underline-offset:3px}
+.graded-upload{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:38px;padding:0 14px;white-space:nowrap;border-radius:9px;color:white;background:#1d4ed8;font-size:14px;font-weight:500}
+.graded-upload:hover,.graded-upload:focus-visible{background:#173fae}
+.graded-upload:focus-visible{outline:3px solid #93b5ff;outline-offset:3px}
 @media(max-width:820px){
  .discover-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto auto;gap:8px}
  .discover-filters .search{grid-column:1/-1}
@@ -299,6 +302,10 @@ a.discovery-source>span{color:#2458bf}
  .discovery-source{padding:14px 16px}
  .graded-row{grid-template-columns:minmax(0,1fr);gap:9px}
  .graded-links{justify-content:flex-start}
+ .graded-row:has(.graded-upload){grid-template-columns:minmax(0,1fr) auto}
+ .graded-row:has(.graded-upload) .graded-check{grid-column:1/-1;grid-row:2}
+ .graded-row:has(.graded-upload) .graded-links{grid-row:1;grid-column:2}
+ .graded-upload{min-height:44px;padding:0 10px;font-size:13px}
  .graded-links .link,.graded-row .lingq-link{min-height:36px}
 }
 @media(max-width:640px){
@@ -334,6 +341,12 @@ a.discovery-source>span{color:#2458bf}
   header nav.publish-nav{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
 .publish{max-width:1050px;margin-inline:auto;overflow-wrap:anywhere}
+.publish.reader{max-width:720px}
+.reader .reader-lessons{border-block:1px solid #dce5f2;list-style:decimal inside;max-height:40vh;overflow:auto}
+.reader-lessons li{padding:10px 4px;font-size:14px}
+.reader-lessons li+li{border-top:1px solid #eef2f7;margin-top:0}
+.reader-lessons li::marker{color:#587191;font-variant-numeric:tabular-nums}
+.reader .reader-hold{color:#9a3412;background:#fff5e5;padding:12px 16px;border-radius:10px}
 .publish-grid,.publish-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
 .publish-panel,.publish-job{padding:24px}
 .publish-panel,.publish form,.publish-job{display:flex;flex-direction:column;align-items:stretch;gap:16px}

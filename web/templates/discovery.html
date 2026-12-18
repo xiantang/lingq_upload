@@ -119,10 +119,14 @@
 {{else}}<span class="badge">尚未核查</span>{{end}}
 {{with .CheckedAt}}<time datetime="{{.}}"><span class="sr-only">核查日期</span>{{.}}</time>{{end}}
 </div>
-{{if or (eq .Result "match") (gt .PrivateCourseID 0)}}
+{{if or $.CanPublish (eq .Result "match") (gt .PrivateCourseID 0)}}
 <div class="graded-links">
 {{if eq .Result "match"}}{{template "lingq-course" .PublicCourseID}}{{template "lingq-reader" .PublicLessonID}}{{end}}
-{{if gt .PrivateCourseID 0}}<a class="link" href="/courses/{{.PrivateCourseID}}" aria-label="已私有上传，查看《{{.Title}}》的课程详情">已私有上传</a>{{end}}
+{{if gt .PrivateCourseID 0}}<a class="link" href="/courses/{{.PrivateCourseID}}" aria-label="已私有上传，查看《{{.Title}}》的课程详情">已私有上传</a>
+{{else if and $.CanPublish .Slug (ne .Result "match")}}
+<a class="graded-upload" hx-boost="false" href="/publish/reader/{{.Slug}}" aria-label="上传课程《{{.Title}}》，预览私密课时">
+<svg aria-hidden="true" viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 12V2.5m-4 4 4-4 4 4M3 12v3.5A1.5 1.5 0 0 0 4.5 17h11a1.5 1.5 0 0 0 1.5-1.5V12"/></svg>上传课程</a>
+{{end}}
 </div>
 {{end}}
 </article>

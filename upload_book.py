@@ -259,6 +259,8 @@ def load_metadata(metadata_path, overrides=None):
     if not isinstance(metadata["title"], str) or not metadata["title"].strip():
         raise ValueError("metadata.json missing required field: 'title'")
     if metadata["source"] == "English-e-reader":
+        if "lesson_headings" in data:
+            metadata["lesson_headings"] = data["lesson_headings"]
         # Legacy downloads use the book slug as the directory name.
         slug = basename(os.path.dirname(os.path.abspath(metadata_path)))
         metadata["catalog_url"] = (
@@ -505,13 +507,13 @@ def upload_lessons(collectionID, book, listofmp3s, cover, *, attempt=None):
     return _upload_prepared(collectionID, lessons, cover, attempt)
 
 
-def _upload_prepared(collectionID, lessons, cover, attempt):
+def _upload_prepared(collectionID, lessons, cover, attempt, *, titles=None):
     status = upload_status()
     lesson_ids = []
     logger.info(f"Starting upload of {len(lessons)} lessons")
     for idx, (text, audiofile) in enumerate(lessons, 1):
         mp3name = basename(audiofile)
-        title = mp3name.split(".")[0]
+        title = titles[idx - 1] if titles is not None else mp3name.split(".")[0]
         logger.info(f"Creating lesson {idx}/{len(lessons)}: {title}")
         body = {
             "title": title,
@@ -602,6 +604,15 @@ def main(argv=None, *, dashboard=None):
         else:
             book = epub.read_epub(files["epub"])
         lessons = prepare_lessons(book, files["mp3s"], headings=headings)
+        titles = None
+        if dashboard is not None and "lesson_headings" in metadata:
+            labels = metadata["lesson_headings"]
+            if not isinstance(labels, list) or len(labels) != len(lessons) or any(
+                not isinstance(label, str) or len(label) > 120
+                or not label.isprintable() or label.strip() != label for label in labels
+            ):
+                raise ValueError("Invalid lesson headings in metadata.json.")
+            titles = [label or f"Chapter {n}" for n, label in enumerate(labels, 1)]
         if not postAddress or not postAddress.strip():
             raise ValueError("Set postAddress to the LingQ lesson endpoint before uploading.")
         
@@ -655,7 +666,7 @@ def main(argv=None, *, dashboard=None):
             if cover:
                 upload_cover(cover[0], collectionID, attempt=attempt)
 
-            lesson_ids = _upload_prepared(collectionID, lessons, cover, attempt)
+            lesson_ids = _upload_prepared(collectionID, lessons, cover, attempt, titles=titles)
             logger.info("All lessons uploaded successfully")
 
             logger.info("Updating collection metadata")

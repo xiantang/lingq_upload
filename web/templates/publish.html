@@ -1,4 +1,5 @@
 {{define "publish"}}
+{{if .Reader}}{{template "reader" .}}{{else}}
 <div class="publish">
 {{if .Course.ID}}
 <a class="link" href="/courses/{{.Course.ID}}">← 课程详情</a>
@@ -15,7 +16,7 @@
 <section class="card publish-job" role="status" aria-label="最近操作">
 <div class="publish-row">
 <strong>最近操作</strong>{{if gt .Job.CourseID 0}}<span>课程 {{.Job.CourseID}}</span>{{end}}
-{{if .Job.Target}}<span class="badge">目标 · {{visibility .Job.Target}}</span>{{end}}
+{{if eq .Job.Target "prepare"}}<a class="link" href="/publish/reader/{{.Job.Reader}}" hx-boost="false">查看课时准备进度 →</a>{{else if .Job.Target}}<span class="badge">目标 · {{visibility .Job.Target}}</span>{{end}}
 {{if .Job.Started}}<span class="note">{{local .Job.Started}} SGT</span>{{end}}
 </div>
 <p class="result {{.Job.State}}">{{.Job.Message}}</p>
@@ -129,4 +130,5 @@
 </div>
 {{end}}
 </div>
+{{end}}
 {{end}}

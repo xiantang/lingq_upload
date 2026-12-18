@@ -19,6 +19,7 @@ import (
 )
 
 type discoveryView struct {
+	CanPublish                                   bool
 	Works, Pairs, Eligible, Unmatched            int
 	Query, State, Band                           string
 	Latest                                       string
@@ -33,7 +34,7 @@ type discoveryView struct {
 }
 
 type gradedBook struct {
-	ID, Title, Author, URL                          string
+	ID, Title, Author, URL, Slug                    string
 	Result, CheckedAt                               string
 	PublicCourseID, PublicLessonID, PrivateCourseID int64
 }
@@ -133,6 +134,7 @@ func (d *discoveryView) filters(query string) bool {
 
 func (p *page) loadDiscovery(ctx context.Context, db *storage.Store, query string, paths []string, now time.Time) int {
 	d := &p.Discovery
+	d.CanPublish = p.CanPublish
 	isWeek := p.Section == "/discovery/weekly"
 	if (isWeek && query != "") || !d.filters(query) {
 		return http.StatusBadRequest
@@ -223,6 +225,7 @@ func (p *page) loadDiscovery(ctx context.Context, db *storage.Store, query strin
 			if matches(doc.Title, doc.Author, doc.Candidate.ID) {
 				d.addGraded(gradedBook{
 					ID: doc.Candidate.ID, Title: doc.Title, Author: doc.Author, URL: e.SourceURL,
+					Slug: strings.TrimPrefix(e.SourceURL, "https://english-e-reader.net/book/"),
 				}, checks[e.SourceURL], now)
 			}
 		}
