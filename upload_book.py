@@ -18,6 +18,7 @@ from dotenv import load_dotenv
 from ebooklib import epub
 from requests_toolbelt.multipart.encoder import MultipartEncoder
 
+import lingq_catalog
 from generate_timestamp import generate_timestamp_for_course
 from update_lesson import update_metadata
 from upload_history import (
@@ -60,6 +61,13 @@ parser.add_argument(
 parser.add_argument(
     "--title",
     help="Override title from metadata.json"
+)
+
+parser.add_argument(
+    "--search-title",
+    action="append",
+    default=[],
+    help="Also check this alternative book title in LingQ before upload (repeatable)",
 )
 
 parser.add_argument(
@@ -264,6 +272,7 @@ def load_metadata(metadata_path, overrides=None):
     # Apply command-line overrides
     if overrides:
         if overrides.get('title'):
+            metadata["original_title"] = metadata["title"]
             logger.info(f"Overriding title: {overrides['title']}")
             metadata['title'] = overrides['title']
         
@@ -331,8 +340,9 @@ def extract_cover_from_epub(book_obj, output_dir):
         return None
 
 
-def create_collections(title, description, tags, level, sourceURL, *, attempt=None):
+def create_collections(title, description, tags, level, sourceURL, *, attempt=None, aliases=()):
     status = upload_status()
+    lingq_catalog.require_no_public_duplicate(key, title, aliases=aliases)
     url = "https://www.lingq.com/api/v3/en/collections/"
     tags.append("book")
     body = {
@@ -613,8 +623,11 @@ def main():
                 attempt.material(0, "epub", path=files["epub"], digest=epub_digest)
                 _record_book(attempt, headings, lessons, cover)
             logger.info(f"Creating collection: {title}")
+            aliases = list(args.search_title)
+            if "original_title" in metadata:
+                aliases.append(metadata["original_title"])
             collectionID = create_collections(
-                title, description, tags, level, source_url, attempt=attempt
+                title, description, tags, level, source_url, attempt=attempt, aliases=aliases
             )
             logger.info(f"Collection created (ID: {collectionID})")
 

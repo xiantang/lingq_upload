@@ -67,7 +67,8 @@ class InspectionTests(unittest.TestCase):
             return result
 
         self.http.side_effect = respond
-        with patch.object(upload_book.epub, "read_epub") as read:
+        with patch("lingq_catalog.require_no_public_duplicate", return_value=None), \
+                patch.object(upload_book.epub, "read_epub") as read:
             read.return_value.get_items_of_type.return_value = docs
             with patch("sys.argv", ["book", str(self.book)]), self.assertLogs(level="INFO"):
                 upload_book.main()

@@ -63,7 +63,8 @@ class HistoryDashboardTest(unittest.TestCase):
         with patch.dict(os.environ, settings, clear=True), patch("dotenv.load_dotenv"):
             import upload_eligradedreaders
 
-            with self.assertRaisesRegex(ValueError, "verified as private"), patch("builtins.print"):
+            with patch("lingq_catalog.require_no_public_duplicate", return_value=None), \
+                    self.assertRaisesRegex(ValueError, "verified as private"), patch("builtins.print"):
                 upload_eligradedreaders.upload(reader)
 
         calls = [call.kwargs for call in request.call_args_list]

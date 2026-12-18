@@ -55,6 +55,9 @@ class UploadHistoryTests(unittest.TestCase):
         transport = patch("requests.sessions.Session.request")
         self.request = transport.start()
         self.addCleanup(transport.stop)
+        catalog = patch("lingq_catalog.require_no_public_duplicate", return_value=None)
+        catalog.start()
+        self.addCleanup(catalog.stop)
         decoder = patch.object(upload_podcast.AudioSegment, "from_mp3")
         self.audio = decoder.start().return_value
         self.audio.__len__.return_value = 1

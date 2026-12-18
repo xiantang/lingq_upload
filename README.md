@@ -208,6 +208,19 @@ downloads/plastic-louise-spilsbury/
 
 ### 3. Upload to LingQ (Python)
 
+Before creating a private course, the book and ELI uploaders search LingQ's
+English library for shared courses and lessons. A title match stops the
+upload and prints the matching LingQ link. Failed or incomplete searches
+also stop the upload. A title search can miss other editions, translations
+and alternate names. Check your private library separately before retrying.
+
+Use `--search-title` once per alternative title. A display title supplied
+with `--title` keeps the original metadata title in the search.
+
+```bash
+python3 upload_book.py downloads/my-book --search-title "Another title"
+```
+
 **Simple usage** (one directory with everything):
 ```bash
 python3 upload_book.py downloads/plastic-louise-spilsbury

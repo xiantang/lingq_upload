@@ -45,7 +45,8 @@ class UploadPolicyTests(unittest.TestCase):
             "id": 42, "status": "private", "results": [{"id": 7}]
         }
 
-    def test_candidate_intent_never_overrides_private_upload(self):
+    @patch("lingq_catalog.require_no_public_duplicate", return_value=None)
+    def test_candidate_intent_never_overrides_private_upload(self, _catalog):
         fixtures = Path(__file__).resolve().parents[1] / "internal/candidate/testdata"
         for name in ("legacy.json", "partial.json", "complete.json"):
             with self.subTest(name=name):
@@ -82,12 +83,77 @@ class UploadPolicyTests(unittest.TestCase):
                         func(*args)
                     self.request.assert_not_called()
 
+    def test_public_duplicate_blocks_book_and_eli_before_course_creation(self):
+        title = "The Lost Pearl"
+        duplicate = {"type": "collection", "id": 21, "title": title, "status": "shared"}
+        self.request.return_value = reply(results=[duplicate], next=None, previous=None)
+        with TemporaryDirectory() as temp:
+            reader = Path(temp)
+            (reader / f"{reader.name}.json").write_text(
+                '{"title":"The Lost Pearl","detail":"Test","level":"Beginner 1"}'
+            )
+            (reader / "chapter.mp3").write_bytes(b"audio")
+            for create, args in (
+                (upload_book.create_collections, (title, "", [], "Beginner 1", "")),
+                (upload_eligradedreaders.upload, (reader,)),
+            ):
+                with self.subTest(create=create):
+                    self.request.reset_mock()
+                    with self.assertRaisesRegex(ValueError, "/library/course/21"):
+                        create(*args)
+                    self.request.assert_called_once()
+                    search = self.request.call_args.kwargs
+                    self.assertEqual(search["method"].lower(), "get")
+                    self.assertEqual(search["url"], "https://www.lingq.com/api/v3/en/search/")
+                    self.assertEqual(search["params"]["q"], title)
+                    self.assertEqual(search["params"]["type"], "collection")
+
+    def test_book_title_override_preserves_original_and_repeated_search_titles(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "metadata.json").write_text('{"title":"Original Story"}')
+            (root / "story.epub").touch()
+            (root / "chapter.mp3").write_bytes(b"audio")
+            argv = ["book", temp, "--title", "Private Label",
+                    "--search-title", "First Alias", "--search-title", "Second Alias"]
+            chapter = Mock(content="<p>Sample text</p>")
+            chapter.get_name.return_value = "sample.xhtml"
+            book = Mock()
+            book.get_items_of_type.return_value = [chapter]
+            for title in ("Original Story", "First Alias", "Second Alias", "Private Label"):
+                def search(*, method, params, match=title, **kwargs):
+                    self.assertEqual(method.lower(), "get")
+                    rows = []
+                    if params["type"] == "collection" and params["q"] == match:
+                        rows.append({
+                            "type": "collection", "id": 21, "title": match, "status": "shared"
+                        })
+                    return reply(results=rows, next=None, previous=None)
+
+                self.request.side_effect = search
+                with self.subTest(title=title), patch("sys.argv", argv), \
+                        patch.object(upload_book.epub, "read_epub", return_value=book):
+                    with self.assertLogs(upload_book.logger, "ERROR") as logs, \
+                            self.assertRaises(SystemExit) as stopped:
+                        upload_book.main()
+                    self.assertEqual(stopped.exception.code, 1)
+                    self.assertIn("/library/course/21", logs.output[-1])
+
     def test_book_defaults_to_private_through_metadata_updates(self):
+        def respond(**request):
+            if request["url"].endswith("/search/"):
+                return reply(results=[], next=None, previous=None)
+            return self.request.return_value
+
+        self.request.side_effect = respond
         chapter = Mock(content="<p>Sample text</p>")
         chapter.get_name.return_value = "sample.xhtml"
         book = Mock()
         book.get_items_of_type.return_value = [chapter]
         collection = upload_book.create_collections("Sample", "", [], "Beginner 1", "")
+        calls = [call.kwargs for call in self.request.call_args_list]
+        self.assertEqual({c["params"]["type"] for c in calls[:-1]}, {"collection", "content"})
+        self.assertEqual(calls[-1]["method"].lower(), "post")
         with patch("builtins.open", return_value=io.BytesIO(b"sample")):
             upload_book.upload_lessons(collection, book, ["sample.mp3"], [])
         update_lesson.update_metadata(collection, ["fiction"], 1)
@@ -101,7 +167,8 @@ class UploadPolicyTests(unittest.TestCase):
         self.assertEqual(bodies[2], {"ids": [7], "add_shelves": ["books"], "add_tags": ["fiction"]})
         self.assertEqual(bodies[3], {"ids": [7], "level": 1})
 
-    def test_course_acknowledgement_must_confirm_private(self):
+    @patch("lingq_catalog.require_no_public_duplicate", return_value=None)
+    def test_course_acknowledgement_must_confirm_private(self, _catalog):
         for create in (upload_book.create_collections, upload_podcast_cmd.create_collections):
             for status in ("shared", "unknown", "PRIVATE", "", None, False):
                 with self.subTest(create=create, status=status):
@@ -147,7 +214,8 @@ class UploadPolicyTests(unittest.TestCase):
                     [c.kwargs["method"].lower() for c in self.request.call_args_list], methods
                 )
 
-    def test_shared_course_stops_next_podcast_chunk_or_eli_chapter(self):
+    @patch("lingq_catalog.require_no_public_duplicate", return_value=None)
+    def test_shared_course_stops_next_podcast_chunk_or_eli_chapter(self, _catalog):
         private = reply(id=42, status="private")
         shared = reply(id=42, status="shared")
         with TemporaryDirectory() as temp, patch("builtins.print"):
@@ -172,9 +240,11 @@ class UploadPolicyTests(unittest.TestCase):
                 methods = [c.kwargs["method"].lower() for c in self.request.call_args_list]
                 self.assertEqual(methods, (["post"] if eli else []) + ["get", "post", "get"])
 
-    def test_private_multipart_imports(self):
+    @patch("lingq_catalog.require_no_public_duplicate", return_value=None)
+    def test_private_multipart_imports(self, catalog):
         os.environ["status"] = "private"
         podcast = upload_podcast_cmd.create_collections("Test", "", [], "Beginner 1", "")
+        catalog.assert_not_called()
 
         with TemporaryDirectory() as temp, patch("builtins.print"):
             root = Path(temp)
@@ -199,6 +269,7 @@ class UploadPolicyTests(unittest.TestCase):
             sibling.mkdir()
             (sibling / "other.mp3").write_bytes(b"unrelated")
             upload_eligradedreaders.upload(book)
+            catalog.assert_called_once()
             youtube_playlist_upload.uploading(episode, 42)
 
         requests = [call.kwargs for call in self.request.call_args_list]
