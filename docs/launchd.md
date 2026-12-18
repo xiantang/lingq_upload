@@ -84,6 +84,19 @@ The archived file stays unchanged on later runs, including when a payment
 or adjustment arrives after the fifth. To view an updated report, run
 `"$dir/analytics" revenue -db "$dir/analytics.sqlite"` in a private terminal.
 
+## Optional discovery schedule
+
+Follow the [discovery agent setup](discovery-schedule.md) to build the
+discovery and weekly commands and configure LibriVox title prefixes.
+The following installer settings enable daily discovery at 06:00, matching
+at 06:30, ranking at 07:00 and [Saturday reports](weekly.md) at 07:30
+Singapore time. The agent never approves or publishes content.
+
+```sh
+DISCOVERY_TZ=Asia/Singapore DISCOVERY_LIMIT=100 DISCOVERY_ENGLISHEREADER=1 \
+  DISCOVERY_WEEKLY=1 deploy/discovery/install.sh "$dir"
+```
+
 ## Monitor jobs
 
 Open [定时任务](http://127.0.0.1:8765/jobs) for the last run, duration,
@@ -141,6 +154,12 @@ clears inherited `APIKey` before opening SQLite. Keep the key in the sync
 environment only. Never put it in dashboard flags, URLs, search fields,
 browser storage or logs. The status command prints private overview data,
 so run it in a private terminal.
+
+To use the same [pair reviews](ranking.md#review-one-pair) for the dashboard
+and scheduled reports, create `"$dir/discovery-reviews"` before installing
+the dashboard. The installer detects this directory and passes it to
+`-review`. Keep private JSON files there without symlinks. If you add the
+directory later, reinstall the dashboard with the same listener settings.
 
 ```sh
 go build -o "$dir/dashboard" ./cmd/dashboard

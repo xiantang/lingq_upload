@@ -17,6 +17,7 @@
 <a class="brand flex gap-3 items-center" href="/"><img src="/assets/book.svg" width="34" height="34" alt="">LingQ 课程中心</a>
 <nav aria-label="主导航">
 <a href="/courses" {{if or (eq .Section "/") (eq .Section "/courses") (eq .Section "/lessons") .Course.ID}}aria-current="page"{{end}}>课程库</a>
+<a href="/discovery" {{if or (eq .Section "/discovery") (eq .Section "/discovery/weekly")}}aria-current="page"{{end}}>资源发现</a>
 <a href="/trending" {{if eq .Section "/trending"}}aria-current="page"{{end}}>热度排行</a>
 <a href="/performance" {{if eq .Section "/performance"}}aria-current="page"{{end}}>内容表现</a>
 <a href="/chapters" {{if eq .Section "/chapters"}}aria-current="page"{{end}}>章节对比</a>
@@ -37,6 +38,8 @@
 {{else if eq .Section "/trending"}}{{template "trending" .}}
 {{else if eq .Section "/performance"}}{{template "performance" .}}
 {{else if eq .Section "/chapters"}}{{template "chapters" .}}
+{{else if eq .Section "/discovery"}}{{template "discovery" .Discovery}}
+{{else if eq .Section "/discovery/weekly"}}{{template "discovery-weekly" .Discovery}}
 {{else if eq .Section "/jobs"}}{{template "jobs" .}}
 {{else if .RightsCourse.ID}}{{template "rights-detail" .}}
 {{else if .Course.ID}}{{template "detail" .}}

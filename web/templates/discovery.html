@@ -1,0 +1,152 @@
+{{define "discovery"}}
+<div class="report-head discovery-head">
+<div><h1>资源发现</h1>{{if eq .State "graded"}}{{with .GradedLatest}}<p class="note mt-2">分级读物 · {{.}} SGT</p>{{end}}{{else if .Latest}}<p class="note mt-2">原著与录音 · {{.Latest}} SGT</p>{{end}}</div>
+<a class="pager link" href="/discovery/weekly">查看发现周报 →</a>
+</div>
+{{if ne .State "graded"}}<dl class="metrics discovery-metrics">
+<div><dt>原著书目</dt><dd>{{num .Works}}</dd></div>
+<div><dt>录音配对</dt><dd>{{num .Pairs}}</dd></div>
+<div><dt>已评分</dt><dd>{{num .Eligible}}</dd></div>
+<div><dt>未配对</dt><dd>{{num .Unmatched}}</dd></div>
+</dl>
+{{if .Stale}}<p class="notice">目录未及时更新或任务异常。<a class="link" href="/jobs">查看定时任务</a></p>{{end}}{{end}}
+{{if .GradedCount}}<div class="discovery-tabs">
+<a href="/discovery" {{if eq .State ""}}aria-current="page"{{end}}>全部资源</a>
+<a href="/discovery?state=graded" {{if eq .State "graded"}}aria-current="page"{{end}}>English e-Reader · {{.GradedCount}}</a>
+</div>{{end}}
+<form method="get" class="card discover-filters" action="/discovery">
+<label class="search">
+<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+<input type="search" name="q" value="{{.Query}}" aria-label="搜索资源" placeholder="搜索书名、作者或朗读者">
+</label>
+<select name="state" aria-label="审核状态">
+<option value="">全部审核状态</option>
+<option value="ranked" {{if eq .State "ranked"}}selected{{end}}>已评分</option>
+<option value="blocked" {{if eq .State "blocked"}}selected{{end}}>待核实</option>
+<option value="incomplete" {{if eq .State "incomplete"}}selected{{end}}>缺少数据</option>
+<option value="unmatched" {{if eq .State "unmatched"}}selected{{end}}>尚未配对</option>
+<option value="graded" {{if eq .State "graded"}}selected{{end}}>分级读物</option>
+</select>
+<select name="band" aria-label="评分区间">
+<option value="">全部评分区间</option>
+<option value="priority_review" {{if eq .Band "priority_review"}}selected{{end}}>85–100 · 优先审核</option>
+<option value="shortlist" {{if eq .Band "shortlist"}}selected{{end}}>70–84 · 候选</option>
+<option value="hold" {{if eq .Band "hold"}}selected{{end}}>50–69 · 暂留</option>
+<option value="skip" {{if eq .Band "skip"}}selected{{end}}>0–49 · 跳过</option>
+</select>
+<button type="submit">筛选</button>
+<a class="link" href="/discovery">清除</a>
+</form>
+{{if not (or .Groups .Sources .Graded)}}
+<p class="card discovery-empty">{{if or .Band .State .Query}}没有符合条件的资源。 <a class="link" href="/discovery">查看全部</a>{{else}}尚未采集书目或录音。请先运行资源发现任务。{{end}}</p>
+{{end}}
+{{range .Groups}}
+<section class="discovery-group" data-state="{{.State}}">
+<h2>{{discoveryText .State}} <span>{{len .Rows}}</span></h2>
+<p>{{if eq .State "ranked"}}按热度来源分组，组内按评分从高到低排列。评分只用于选题。{{else if eq .State "blocked"}}匹配度只反映书目的一致性。版权、收录情况或录音版本仍待核实，暂不评分。{{else}}资料不全时保留缺失项，不用零分代替。{{end}}</p>
+<div class="card">
+{{range .Rows}}
+<article id="pair-{{.ID}}" class="discovery-item">
+<div class="discovery-main">
+<div class="discovery-book">
+<span class="volume" aria-hidden="true"></span>
+<div><h3>{{.Book.Title}}</h3>
+<div class="discovery-author">{{.Author}}</div>
+<div class="discovery-links">
+{{with catalogURL .Book.URL}}<a class="lingq-link" href="{{.}}" target="_blank" rel="noopener noreferrer" hx-boost="false">原文{{template "external-icon"}}</a>{{end}}
+{{with catalogURL .Audio.URL}}<a class="lingq-link" href="{{.}}" target="_blank" rel="noopener noreferrer" hx-boost="false">录音{{template "external-icon"}}</a>{{end}}
+{{with catalogURL .ArchiveURL}}<a class="lingq-link" href="{{.}}" target="_blank" rel="noopener noreferrer" hx-boost="false">Archive{{template "external-icon"}}</a>{{end}}
+</div></div></div>
+<div class="discovery-match">
+<span class="badge {{if eq .Match.Confidence "high"}}shared{{end}}">{{discoveryText .Match.Confidence}}</span>
+<small>{{.Match.RecordingID}}</small>
+{{if .Narrators}}<div class="voice">{{.Narrators}}</div>{{end}}
+</div>
+<div class="discovery-value"><span>原著下载</span><strong>{{num .Book.Downloads}}</strong><small>{{with .Book.WindowDays}}近 {{.}} 天{{else}}周期未知{{end}}</small></div>
+<div class="discovery-value"><span>录音浏览</span><strong>{{num .Views}}</strong><small>近 30 天</small></div>
+<div class="discovery-value discovery-score"><span>综合评分</span><strong>{{if .Score}}{{.Score}}{{else}}—{{end}}</strong><small>{{if .Score}}{{discoveryText .Band}} · {{discoveryText .Cohort}}{{else}}暂未评分{{end}}</small></div>
+</div>
+<details class="discovery-detail">
+<summary><span>CEFR {{with .CEFR}}{{.Min}}{{if ne .Min .Max}}–{{.Max}}{{end}}{{else}}未知{{end}}</span><span>LingQ · {{discoveryText .CatalogStatus}}</span><b>评分依据</b></summary>
+<div class="discovery-evidence">
+<p><strong>{{.Audio.Title}}</strong> · {{.Match.EditionID}} · {{.Match.RecordingID}}{{if .Chapters}} · {{.Chapters}} 节{{end}}</p>
+{{if .Narrators}}<p>朗读者 · {{.Narrators}}</p>{{end}}
+<p>匹配依据 · {{range $i,$reason:=.Match.Reasons}}{{if $i}}、{{end}}{{discoveryText $reason}}{{end}}</p>
+{{range .Audio.Warnings}}<span class="flag">{{discoveryText .}}</span>{{end}}
+{{range .Book.Warnings}}<span class="flag">{{discoveryText .}}</span>{{end}}
+<dl class="discovery-components">
+{{range .Components}}
+<div><dt>{{discoveryText .Name}} · {{.Weight}}%</dt>
+<dd>{{if .Value}}{{.Value}}<span> / 100</span>{{else}}待补充{{end}}</dd>
+{{with .Observation}}<small>{{num .Value}} · {{if .WindowDays}}{{.WindowDays}} 天{{else}}周期未知{{end}}</small><small>采集于 {{.ObservedOn}}</small>{{end}}</div>
+{{end}}
+</dl>
+{{with .Quality}}<p>质量评估 · 文本 {{if .Text}}{{.Text}}{{else}}未知{{end}} / 音频 {{if .Audio}}{{.Audio}}{{else}}未知{{end}}</p>{{end}}
+{{if .Missing}}<p>待补充 · {{range $i,$s:=.Missing}}{{if $i}}、{{end}}{{discoveryText $s}}{{end}}</p>{{end}}
+{{if .Blocked}}
+<details class="discovery-reasons"><summary>查看未通过的检查（{{len .Blocked}} 项）</summary>
+<ul lang="en">{{range .Blocked}}<li>{{.}}</li>{{end}}</ul></details>
+{{end}}
+</div></details>
+</article>
+{{end}}
+</div></section>
+{{end}}
+{{if .Graded}}
+<section class="discovery-group" data-state="graded">
+<h2>English e-Reader <span>{{len .Graded}}</span></h2>
+<p>分级读物 · {{.GradedLatest}} SGT{{if .GradedStale}} · 数据已超过 36 小时{{end}}。书目仅供选题，版权与热度待核实，不参与录音配对或评分。</p>
+<div class="card">
+{{range .Graded}}
+<div id="source-{{.ID}}" class="discovery-source">
+<div>{{$title := .Title}}{{with catalogURL .URL}}<a class="lingq-link" href="{{.}}" target="_blank" rel="noopener noreferrer" hx-boost="false">{{$title}}{{template "external-icon"}}</a>{{else}}{{$title}}{{end}}
+<small>{{.Author}}</small></div><span class="badge">授权待核实</span></div>
+{{end}}
+</div></section>
+{{end}}
+{{if .Sources}}
+<section class="discovery-group" data-state="unmatched">
+<h2>尚未配对 <span>{{len .Sources}}</span></h2>
+<p>当前目录中未找到对应版本，可通过来源链接核对。</p>
+<div class="card">
+{{range .Sources}}
+<div id="source-{{.ID}}" class="discovery-source">
+<div>{{$title := .Title}}{{with catalogURL .URL}}<a class="lingq-link" href="{{.}}" target="_blank" rel="noopener noreferrer" hx-boost="false">{{$title}}{{template "external-icon"}}</a>{{else}}{{$title}}{{end}}
+<small>{{.ID}}</small></div>
+{{if .Downloads}}<span>{{num .Downloads}} 次下载<small>{{if .WindowDays}}{{.WindowDays}} 天{{else}}周期未知{{end}}</small></span>{{end}}</div>
+{{end}}
+</div></section>
+{{end}}
+{{end}}
+
+{{define "discovery-weekly"}}
+<div class="report-head discovery-head">
+<div><h1>发现周报</h1><p class="note mt-2">{{.Week.WindowStart.Format "2006-01-02 15:04"}} 至 {{.Week.WindowEnd.Format "2006-01-02 15:04"}} SGT</p></div>
+<a class="pager link" href="/discovery">返回资源发现 →</a></div>
+{{with .Week}}
+<p class="notice">对比最近 7 天的书目和录音变化。已有审核记录的配对单独标记，供复核。</p>
+{{if .Stale}}<p class="notice">原著或录音缺失、已超过 36 小时，或最近一次任务失败。<a class="link" href="/jobs">查看定时任务</a></p>{{end}}
+{{if .FutureReviews}}<p class="notice">已排除 {{.FutureReviews}} 条日期晚于本期的审核记录。</p>{{end}}
+{{if .FailedJobs}}<section class="discovery-group"><h2>失败任务 <span>{{len .FailedJobs}}</span></h2>
+<div class="card">{{range .FailedJobs}}<div class="discovery-source"><a class="link" href="/jobs">{{discoveryText .Job}} · {{.Code}}</a><span>{{.FinishedAt.Format "01-02 15:04"}}</span></div>{{end}}</div></section>{{end}}
+{{if .Eligible}}<section class="discovery-group"><h2>已评分 <span>{{len .Eligible}}</span></h2>{{template "week-items" .Eligible}}</section>{{end}}
+{{if .Unresolved}}<section class="discovery-group"><h2>需要复核 <span>{{len .Unresolved}}</span></h2>{{template "week-items" .Unresolved}}</section>{{end}}
+{{if .Graded}}<section class="discovery-group"><h2>English e-Reader <span>{{len .Graded}}</span></h2>
+<p>分级读物仅供选题，授权待核实。</p><div class="card">
+{{range .Graded}}<a class="discovery-source" hx-boost="false" href="{{.ReviewPath}}"><div><span class="badge">{{discoveryText .Change}}</span> {{.Title}}<small>{{.Author}}</small></div><span>查看 →</span></a>{{end}}
+</div></section>{{end}}
+{{if not (or .FailedJobs .Eligible .Unresolved .Graded)}}<p class="card discovery-empty">这周没有新的变化或失败任务。</p>{{end}}
+{{end}}
+{{end}}
+{{define "week-items"}}
+<div class="card">
+{{range .}}
+<a href="{{.ReviewPath}}" hx-boost="false" class="discovery-source">
+<div><span class="badge">{{discoveryText .Change}}</span>
+{{with .Pair}} {{.Book.Title}}<small>{{.Match.RecordingID}} · {{discoveryText .Match.Confidence}}{{if .Blocked}} · {{len .Blocked}} 项未通过{{end}}</small>{{end}}
+{{with .Source}} {{.Title}}<small>{{.ID}} · 尚未配对</small>{{end}}
+{{if .PossibleDuplicate}}<span class="flag">疑似重复</span>{{end}}</div>
+<span>{{if .Pair}}{{if .Pair.Score}}{{.Pair.Score}} 分{{else}}待核实{{end}}{{else}}查看{{end}} →</span>
+</a>
+{{end}}</div>
+{{end}}

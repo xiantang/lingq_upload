@@ -188,9 +188,12 @@ dashboard_install once
 [[ $(plutil -extract ProgramArguments.5 raw "$plist") == -peer ]]
 [[ $(plutil -extract ProgramArguments.6 raw "$plist") == "$TAILSCALE_PEER" ]]
 # Preserve the device list as a single argument across a service replacement.
+mkdir "$dir/discovery-reviews"
 export TAILSCALE_PEER=100.64.0.2,100.64.0.3
 dashboard_install 0
 [[ $(plutil -extract ProgramArguments.6 raw "$plist") == "$TAILSCALE_PEER" ]]
+[[ $(plutil -extract ProgramArguments.7 raw "$plist") == -review ]]
+[[ $(plutil -extract ProgramArguments.8 raw "$plist") == "$dir/discovery-reviews" ]]
 if dashboard_install 5; then exit 1; else [[ $? == 5 ]]; fi
 [[ ! -e $HOME/loaded && $(wc -l < "$HOME/attempts") -eq 3 && $(wc -l < "$HOME/delays") -eq 2 ]]
 # A new install and unrelated errors both fail immediately.
@@ -199,4 +202,11 @@ if dashboard_install 5; then exit 1; else [[ $? == 5 ]]; fi
 touch "$HOME/loaded"
 if dashboard_install 7; then exit 1; else [[ $? == 7 ]]; fi
 [[ $(wc -l < "$HOME/attempts") -eq 1 && ! -s $HOME/delays ]]
+unset TAILSCALE_IP TAILSCALE_PEER
+dashboard_install 0
+[[ $(plutil -extract ProgramArguments.3 raw "$plist") == -review ]]
+[[ $(plutil -extract ProgramArguments.4 raw "$plist") == "$dir/discovery-reviews" ]]
+rmdir "$dir/discovery-reviews"
+ln -s "$dir" "$dir/discovery-reviews"
+if dashboard_install 0; then exit 1; else [[ $? == 2 ]]; fi
 print 'Dashboard agent tests passed'

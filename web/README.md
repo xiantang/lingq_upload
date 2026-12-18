@@ -54,6 +54,31 @@ material. The dashboard sends no API key or lesson text with the link.
 Refresh to see a new snapshot or upload attempt. All pages work
 without JavaScript. HTMX enhances navigation and search when enabled.
 
+## Review discovery results
+
+After [collecting catalog metadata](../README.md#discover-books-and-recordings),
+open [资源发现](http://127.0.0.1:8765/discovery). Search by title, author or
+narrator and filter by review state or score band. Expand **评分依据** to
+inspect source measurements, [difficulty](../docs/difficulty.md), LingQ
+coverage and blockers. English e-Reader titles have their own list and stay
+outside audiobook rankings.
+
+To include [reviewed pairs](../docs/ranking.md#review-one-pair), repeat
+`-review` for each private file or directory. The dashboard reads visible
+`*.json` files directly inside each directory. Use regular files and avoid
+symlinks. An invalid review prevents the report from loading.
+
+```sh
+umask 077
+mkdir -p .lingq/discovery-reviews
+go run ./cmd/dashboard -db .lingq/analytics.sqlite -review .lingq/discovery-reviews
+```
+
+[发现周报](http://127.0.0.1:8765/discovery/weekly) compares the latest
+seven days at page load. Follow each link to its current record. The
+[Saturday export](../docs/weekly.md) captures the report when the scheduled
+job runs. Neither view approves candidates or publishes lessons.
+
 ## Build
 
 Go embeds the templates, compiled Tailwind stylesheet, local scripts and icons.

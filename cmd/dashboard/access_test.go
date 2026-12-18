@@ -120,7 +120,7 @@ func TestDashboardDevices(t *testing.T) {
 		{"remaining laptop", revoked[serverIP], laptopIP, 200},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, target := range []string{"/", "/api/overview", "/assets/dashboard.js"} {
+			for _, target := range []string{"/", "/discovery", "/discovery/weekly", "/api/overview", "/assets/dashboard.js"} {
 				r := dashboardRequest("GET", serverIP, tc.client, target)
 				r.Header.Set("X-Forwarded-For", laptopIP)
 				r.Header.Set("Forwarded", "for="+laptopIP)
@@ -219,7 +219,7 @@ func TestDashboardRedaction(t *testing.T) {
 			t.Errorf("credential reflected in browser response (status %d)", want)
 		}
 	}
-	for _, target := range []string{"/", "/courses", "/uploads", "/api/overview", "/api/courses",
+	for _, target := range []string{"/", "/courses", "/uploads", "/discovery", "/discovery/weekly", "/api/overview", "/api/courses",
 		"/assets/dashboard.js", "/assets/htmx.min.js", "/assets/dashboard.css", "/assets/book.svg"} {
 		check(target, 200)
 	}

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"lingq_upload/internal/ranking"
 	"lingq_upload/internal/storage"
 )
 
@@ -35,6 +36,7 @@ type page struct {
 	lessonList
 	inspection
 	jobView
+	Discovery discoveryView
 	rightsDetailView
 	Ops                storage.OperationsReport
 	Stale, PendingOnly bool
@@ -79,7 +81,7 @@ func localTime(s string) string {
 }
 
 var pages = template.Must(template.New("pages").Funcs(template.FuncMap{
-	"num": number, "local": localTime,
+	"discoveryText": discoveryText, "catalogURL": ranking.PublicURL, "num": number, "local": localTime,
 	"outcome": uploadLabel, "failure": failureLabel, "duration": duration,
 	"ratio": ratio, "warning": func(s string) string { return chapterWarnings[s] },
 	"decision":  func(s string) string { return rightsDecisions[s] },
@@ -115,7 +117,7 @@ func decode(raw string, err error, dest any) bool {
 
 // Handler serves embedded assets and dashboard pages. The enclosing dashboard
 // handler supplies host validation and security headers for every request.
-func Handler(db *storage.Store) http.Handler {
+func Handler(db *storage.Store, reviews ...string) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/assets/", http.FileServer(http.FS(files)))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -129,6 +131,8 @@ func Handler(db *storage.Store) http.Handler {
 		switch p.Section {
 		case "/", "/courses", "/uploads":
 			status = p.loadLibrary(ctx, db, r.URL.RawQuery)
+		case "/discovery", "/discovery/weekly":
+			status = p.loadDiscovery(ctx, db, r.URL.RawQuery, reviews, time.Now())
 		case "/jobs":
 			status = p.loadJobs(ctx, db, r.URL.RawQuery, time.Now())
 		case "/lessons":

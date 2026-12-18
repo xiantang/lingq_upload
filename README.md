@@ -22,9 +22,10 @@ under `/jobs`. Anyone with dashboard access can read the evidence details.
 
 ## Discover books and recordings
 
-Search the [Gutenberg catalog](docs/gutenberg.md) and [LibriVox](docs/librivox.md)
-without a LingQ API key. These examples store results in a private local
-database. [Back up](docs/backup.md) an existing database before upgrading.
+Search the [Gutenberg catalog](docs/gutenberg.md), [LibriVox](docs/librivox.md)
+and English e-Reader without a LingQ API key. These examples store results
+in a private local database. [Back up](docs/backup.md) an existing database
+before upgrading.
 
 ```sh
 umask 077
@@ -32,15 +33,22 @@ db=.lingq/analytics.sqlite
 go run ./cmd/analytics init -db "$db"
 go run ./cmd/discover gutenberg -limit 5 -db "$db"
 go run ./cmd/discover librivox -title Alice -limit 3 -db "$db"
+go run ./cmd/discover englishereader -limit 100 -db "$db"
 go run ./cmd/discover list -db "$db"
 ```
 
-Omit `-db` from either search to preview the JSON without saving it.
+Omit `-db` from a search to preview the JSON without saving it.
 Live Gutenberg results use the download-sorted OPDS feed. The measurement
 window is unknown. For a specific 1-, 7- or 30-day ranking,
 [import a saved Top 100 page](docs/gutenberg.md#import-an-exact-top-100-chart).
 Discovery stores links and metadata only. It never downloads a book or
 recording, infers permission, changes course visibility or starts a schedule.
+
+English e-Reader supplies titles, authors and book links from one public sitemap
+request. Use `-file sitemap.xml` for an offline copy. Set `-limit` from 1 to
+100 to collect that many distinct books in sitemap order. They appear in a
+[separate graded reader list](http://127.0.0.1:8765/discovery?state=graded).
+Sitemap position gives no evidence of demand, reading level or redistribution rights.
 
 Use the stable `metadata.candidate.id` from the list to inspect the
 [observation history](docs/discovery-storage.md) or export a private draft
@@ -69,6 +77,11 @@ go run ./cmd/discover rank -db "$db" > .lingq/report.json
 An empty shortlist is expected before review. Check `blocked`, `incomplete`
 and `unmatched` for the next steps. [Prepare a pair](docs/ranking.md#review-one-pair)
 to supply manual LingQ search results, quality, difficulty and rights evidence.
+Use the [offline difficulty estimator](docs/difficulty.md) on a passage from
+the selected edition. Explore rankings and blockers in the
+[discovery dashboard](web/README.md#review-discovery-results) or inspect the
+[weekly changes](docs/weekly.md). On macOS, you can opt into
+[daily discovery and Saturday reports](docs/discovery-schedule.md).
 
 ## Review audiobook candidates
 

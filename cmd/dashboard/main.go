@@ -31,6 +31,14 @@ func main() {
 	port := flag.Int("port", 8765, "HTTP port")
 	address := flag.String("tailscale-ip", "", "optional local Tailscale IPv4 address")
 	peers := flag.String("peer", "", "comma-separated Tailscale IPv4 addresses of allowed devices")
+	var reviews []string
+	flag.Func("review", "private pair review file or directory (repeatable)", func(path string) error {
+		if path == "" {
+			return errors.New("missing review path")
+		}
+		reviews = append(reviews, path)
+		return nil
+	})
 	flag.Parse()
 	if flag.NArg() != 0 || *port < 1 || *port > 65535 {
 		flag.Usage()
@@ -42,13 +50,13 @@ func main() {
 	if err != nil {
 		log.Fatal("cannot open dashboard database; check permissions and schema version")
 	}
-	if err := serve(ctx, *port, *address, *peers, db); err != nil {
+	if err := serve(ctx, *port, *address, *peers, db, reviews...); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func endpointsFor(port int, address, peers string, db *storage.Store) (map[string]http.Handler, error) {
-	router := dashboard.New(db, web.Handler(db))
+func endpointsFor(port int, address, peers string, db *storage.Store, reviews ...string) (map[string]http.Handler, error) {
+	router := dashboard.New(db, web.Handler(db, reviews...))
 	app := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Prevent FileServer from resolving encoded dot segments outside /assets/.
 		// Also avoid directory listings and index redirects that echo the query.
@@ -92,8 +100,8 @@ func (serverLog) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func serve(ctx context.Context, port int, address, peers string, db *storage.Store) error {
-	endpoints, err := endpointsFor(port, address, peers, db)
+func serve(ctx context.Context, port int, address, peers string, db *storage.Store, reviews ...string) error {
+	endpoints, err := endpointsFor(port, address, peers, db, reviews...)
 	if err != nil {
 		return err
 	}

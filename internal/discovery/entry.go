@@ -97,7 +97,7 @@ var entryKey = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 // Validate checks a complete observation envelope. Descriptive fields and
 // evidence may be incomplete. Eligibility stays a separate review decision.
 func (e Entry) Validate() error {
-	if e.Source != "gutenberg" && e.Source != "librivox" {
+	if e.Source != "gutenberg" && e.Source != "librivox" && e.Source != "englishereader" {
 		return errors.New("unsupported discovery source")
 	}
 	if e.RetrievedAt.IsZero() || e.WorkID == "" || (e.EditionID == "" && e.RecordingID == "") {
@@ -117,6 +117,19 @@ func (e Entry) Validate() error {
 	}
 	if e.Document.Candidate == nil {
 		return errors.New("discovery requires candidate metadata")
+	}
+	if e.Source == "englishereader" {
+		c := e.Document.Candidate
+		if !IsEnglishEReaderBookURL(e.SourceURL) || e.Document.SourceURL != e.SourceURL ||
+			e.Document.LegacyURL != "" || e.TextURL != "" || c.ID != readerID(e.SourceURL) ||
+			e.WorkID != c.ID || e.EditionID != c.ID || e.RecordingID != "" {
+			return errors.New("invalid English e-Reader discovery identity or link")
+		}
+		if c.Visibility != "private" || c.Recording != nil || len(c.Assets) != 0 || c.Policy.Allowed != nil ||
+			(c.Edition != nil && (c.Edition.EPUBURL != "" || c.Edition.TXTURL != "")) ||
+			e.Rank != nil || e.Downloads != nil || e.WindowDays != nil || len(c.Popularity) != 0 {
+			return errors.New("English e-Reader discovery accepts private catalog metadata only")
+		}
 	}
 	if e.EnrichedAt != nil && (e.EnrichedAt.Before(e.RetrievedAt) || e.Source != "gutenberg" || e.WindowDays == nil) {
 		return errors.New("invalid saved chart enrichment time")
@@ -157,4 +170,13 @@ func sourceLink(raw string) bool {
 		}
 	}
 	return u.RawQuery == "" || raw == "https://www.gutenberg.org/ebooks/search.opds/?sort_order=downloads"
+}
+
+// CatalogTime returns the provider catalog retrieval time. An Archive refresh
+// updates recording popularity without refreshing the LibriVox catalog.
+func (e Entry) CatalogTime() time.Time {
+	if e.Source == "librivox" && e.CatalogRetrievedAt != nil {
+		return *e.CatalogRetrievedAt
+	}
+	return e.RetrievedAt
 }

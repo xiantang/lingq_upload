@@ -45,10 +45,7 @@ func jobTime(value string) string {
 
 func formatJob(j storage.JobStatus) jobRow {
 	row := jobRow{
-		Name: map[string]string{
-			"snapshot": "课程快照", "points": "积分同步", "monthly": "收益月报",
-			"discovery": "内容发现", "audio": "音频处理", "ranking": "热度排行", "weekly": "周报",
-		}[j.Job],
+		Name:        jobLabels[j.Job],
 		Schedule:    "未启用",
 		LastRun:     jobTime(j.LastRun),
 		FinishedAt:  jobTime(j.FinishedAt),
