@@ -235,6 +235,18 @@ upload scripts or dependencies, while no job is running. The installer adds
 `-publish-dir "$dir/publisher"` to the dashboard arguments. It never stores a
 token in the plist. For loopback only, omit the Tailscale variables.
 
+Discovery preparation uses the isolated worker without a LingQ credential.
+For single-file MP3s with chapter cues, install FFmpeg at
+`/opt/homebrew/bin/ffmpeg` or `/usr/bin/ffmpeg`. The service keeps
+prepared books in `LINGQ_MEDIA_ROOT`. A conflicting folder or ambiguous
+recording requires manual review.
+
+To block known incomplete tracks from either dashboard upload path, put
+one lowercase SHA-256 digest per line in `$dir/publisher/blocked-audio.sha256`
+with mode 0600. Hash the actual MP3 chapter files used for upload. This
+optional list detects identical files only. An unreadable or malformed
+list stops the upload.
+
 Open [the upload page](../web/README.md#upload-a-course) on the authorized device.
 The latest job result is kept in the private worker directory. Closing the browser
 does not cancel a job. If the service stops mid-operation, verify the outcome

@@ -20,6 +20,7 @@ import (
 )
 
 type publishView struct {
+	Reader                                                      *publishing.Reader
 	HasAudio, HasCover                                          bool
 	Shareable                                                   bool
 	Books                                                       []publishing.Book
@@ -111,6 +112,10 @@ func (h *publishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g := grant{peer: peer, account: account, action: path}
+	if strings.HasPrefix(path, "/publish/reader/") {
+		h.reader(w, r, g)
+		return
+	}
 	var courseID int64
 	if strings.HasPrefix(path, "/publish/course/") || (post && strings.HasPrefix(path, "/publish/review/")) {
 		last := path[strings.LastIndex(path, "/")+1:]
@@ -240,6 +245,10 @@ func (h *publishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	renderPublish(w, p)
+}
+
+func renderPublish(w http.ResponseWriter, p page) {
 	var buf bytes.Buffer
 	if err := pages.ExecuteTemplate(&buf, "layout", p); err != nil {
 		http.Error(w, "页面暂时无法显示", 500)

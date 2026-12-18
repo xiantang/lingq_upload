@@ -56,8 +56,19 @@ without JavaScript. HTMX enhances navigation and search when enabled.
 
 ## Upload a course
 
-After [enabling uploads](../docs/launchd.md#enable-course-uploads), open
-`/publish` on an authorized device. A complete English catalog sync is required.
+After [enabling uploads](../docs/launchd.md#enable-course-uploads), use an
+authorized device with a complete English catalog sync.
+
+For English e-Reader, open **资源发现 → English e-Reader** and select **上传课程**
+beside a book. A public match or an existing private copy displays its links
+instead. Opening a row only reads local data. Select **准备课时** if needed
+to download the EPUB and recording to the Mac. The worker orders tracks,
+splits a single MP3 using its CUE sheet and matches text by chapter. Review
+the lesson list and confirm the private upload separately. Chapter matching
+does not verify spoken words or authorize public sharing. A fresh LingQ
+duplicate check runs even when the row already shows a search result.
+
+For manually prepared books or visibility changes, open `/publish`.
 
 1. Pick a prepared book, or select a flat set of files together. Use
    `metadata.json` with at least a title, one EPUB, 1–256 chapter MP3s in

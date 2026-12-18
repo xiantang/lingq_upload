@@ -1,0 +1,55 @@
+{{define "reader"}}
+<div class="publish reader">
+{{with .Reader}}
+<a class="link" href="/discovery?state=graded#source-{{.ID}}" hx-boost="false">← 返回资源发现</a>
+<h1 class="mt-5">{{.Title}}</h1>
+<section class="card publish-panel">
+<div class="publish-row">
+{{with .Author}}<strong>{{.}}</strong>{{end}}
+<a class="lingq-link" href="{{.URL}}" target="_blank" rel="noopener noreferrer" hx-boost="false">English e-Reader{{template "external-icon"}}</a>
+<span class="badge">私密（Private）</span>
+</div>
+{{with $.Message}}<p role="status" class="notice">{{.}} <a class="link" href="/publish" hx-boost="false">查看进度</a></p>{{end}}
+{{with $.Job}}
+{{if and .State (ne .State "ready")}}
+<p role="status" class="notice">{{if and .Running (eq .Target "prepare")}}正在下载并整理课时，完成后将自动显示预览。{{else}}{{.Message}}{{end}}</p>
+{{if gt .CourseID 0}}<div class="publish-row">{{template "lingq-course" .CourseID}}<a class="link" href="/courses/{{.CourseID}}">查看全部课时 →</a></div>{{end}}
+{{end}}
+{{end}}
+{{if .Headings}}
+<h2>课时预览 · {{len .Headings}} 节课</h2>
+<ol class="reader-lessons">{{range .Headings}}<li>{{.}}</li>{{end}}</ol>
+{{end}}
+{{if gt .Check.PrivateCourseID 0}}
+<p>这本书已私密上传。<a class="link" href="/courses/{{.Check.PrivateCourseID}}">查看已有课程 →</a></p>
+{{else if eq .Check.Result "match"}}
+<p class="reader-hold">LingQ 可能已有同名公开内容，已暂停上传。</p>
+<div class="publish-row">{{template "lingq-course" .Check.PublicCourseID}}{{template "lingq-reader" .Check.PublicLessonID}}</div>
+{{else if .Conflict}}
+<p class="reader-hold">本机文件与所选书籍不一致或不完整。请核对文件后再试。</p>
+{{else if .AudioGap}}
+<p class="reader-hold" role="alert">录音缺少部分原文，已暂停上传。请更换完整录音后再试。</p>
+{{else if $.UploadToken}}
+{{if eq .Step "prepare"}}
+<h2>准备课程文件</h2>
+<p>从 English e-Reader 下载这本书的 EPUB 和配套录音，按章节整理到本机。准备完成后可以预览课时，确认前不会上传到 LingQ。</p>
+{{else}}
+<p>将创建一门私密课程和 {{len .Headings}} 节私密课，每节包含原文和录音。章节按顺序配对，未逐字核对录音。</p>
+{{end}}
+<p>上传前会再次核查 LingQ 目录。发现可能重复的内容或核查未完成时，上传将停止。</p>
+<form method="post" action="/publish/reader/{{.Slug}}" hx-boost="false" autocomplete="off">
+<input type="hidden" name="token" value="{{$.UploadToken}}">
+<input type="hidden" name="step" value="{{.Step}}">
+{{if eq .Step "prepare"}}
+<button type="submit">准备课时</button>
+{{else}}
+<label class="publish-confirm"><input type="checkbox" name="confirm" value="yes" required>我已核对《{{.Title}}》和录音，确认仅供个人学习。</label>
+<button type="submit">上传私密课程和 {{len .Headings}} 节课</button>
+{{end}}
+</form>
+{{end}}
+{{if or .Conflict .AudioGap (eq $.Job.State "prepare_failed")}}<a class="link" href="/publish" hx-boost="false">手动选择课程文件 →</a>{{end}}
+</section>
+{{end}}
+</div>
+{{end}}

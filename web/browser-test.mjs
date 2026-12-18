@@ -102,6 +102,9 @@ try {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
   await page.getByRole('link',{name:/English e-Reader/}).click()
   await expect(page.getByRole('link',{name:/Rain at Sea/})).toHaveAttribute('href','https://english-e-reader.net/book/rain-at-sea')
+  const previewPath = '/publish/reader/morning-ferry'
+  await expect(page.locator('.graded-row a.graded-upload')).toHaveAttribute('href',previewPath)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
   await expect(ranked).toHaveCount(0)
   await page.getByLabel('审核状态').selectOption('ranked')
   await page.getByLabel('评分区间').selectOption('shortlist')
@@ -173,7 +176,9 @@ try {
   await expect(phone.locator('.discovery-group')).toHaveCount(1)
   const graded = phone.locator('[data-state="graded"]')
   await expect(graded).toContainText('版权授权待核实')
-  const row = graded.locator('.graded-row')
+  await expect(graded.locator('.graded-row')).toHaveCount(2)
+  const row = graded.locator('.graded-row').filter({hasText:'Rain at Sea'})
+  await expect(row.locator('a.graded-upload, a[href^="/publish/"]')).toHaveCount(0)
   await expect(row).toContainText('可能重复')
   await expect(row).not.toContainText('授权待核实')
   await expect(row.locator('time')).toHaveText(/2024-01-02/)
@@ -183,6 +188,12 @@ try {
   await expect(catalog).toHaveAttribute('href','https://english-e-reader.net/book/rain-at-sea')
   await expect(catalog).toHaveAttribute('target','_blank')
   await expect(catalog).toHaveAttribute('rel','noopener noreferrer')
+  const eligible = graded.locator('.graded-row').filter({hasText:'Morning Ferry'})
+  await expect(eligible).toContainText('未找到同名公开内容')
+  const prepare = eligible.locator('a.graded-upload')
+  await expect(prepare).toBeVisible()
+  await expect(prepare).toHaveText('上传课程')
+  await expect(prepare).toHaveAttribute('href',previewPath)
   expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
   await phone.getByRole('link',{name:/查看发现周报/}).click()
   const review = phone.getByRole('link',{name:/Rain at Sea/})
@@ -197,11 +208,27 @@ try {
   await blocked.locator('.discovery-reasons > summary').click()
   await expect(blocked.getByText(/LingQ catalog comparison has a duplicate/)).toBeVisible()
   expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
-  // Stage files on the disposable server. Never invoke the LingQ uploader.
+  // Follow the discovery action only as far as the confirmation page. Block
+  // remote preparation even if the link accidentally becomes a submit button.
   const writes = []
   phone.on('request', request => {
     if (request.method() === 'POST') writes.push(request.url())
   })
+  await phone.route('**/publish/reader/**', route =>
+    route.request().method() === 'GET' ? route.continue() : route.abort())
+  await prepare.click()
+  await expect(phone).toHaveURL(dashboard + previewPath)
+  await expect(phone.locator('main')).toContainText('Morning Ferry')
+  await expect(phone.locator('main')).toContainText('私密')
+  const preview = phone.locator(`form[action="${previewPath}"]`)
+  await expect(preview).toHaveAttribute('method',/^post$/i)
+  await expect(preview.locator('input[name="step"]')).toHaveValue('prepare')
+  await expect(preview.getByRole('button',{name:'准备课时'})).toBeVisible()
+  await expect(preview.locator('input[value="shared"],input[value="external"]')).toHaveCount(0)
+  expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  expect(writes).toEqual([])
+
+  // Stage files on the disposable server. Never invoke the LingQ uploader.
   await phone.getByRole('navigation').locator('a[href="/publish"]').click()
   await expect(phone).toHaveURL(dashboard + '/publish')
   const upload = phone.locator('form[action="/publish/upload"]')
