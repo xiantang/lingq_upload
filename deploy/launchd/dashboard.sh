@@ -1,5 +1,5 @@
 #!/bin/zsh -f
-# Manage the current user's local, read-only dashboard.
+# Manage the current user's local dashboard.
 set -eu
 umask 077
 label=com.lingq-upload.dashboard
@@ -51,6 +51,15 @@ case ${1:-} in
           { print -u2 'Expected an owned review directory without a symlink'; exit 2; }
       plutil -insert ProgramArguments.$next -string '-review' "$temp"
       plutil -insert ProgramArguments.$((next+1)) -string "$reviews" "$temp"
+      next=$((next+2))
+    fi
+    if [[ ${DASHBOARD_PUBLISH:-0} == 1 ]]; then
+      worker="$dir/publisher"
+      [[ -n ${LINGQ_MEDIA_ROOT:-} && -O $worker && ! -L $worker &&
+         -x $worker/read-key && -x $worker/venv/bin/python && -f $worker/dashboard_upload.py ]] ||
+         { print -u2 'Prepare the publishing worker and media root before enabling uploads'; exit 2; }
+      plutil -insert ProgramArguments.$next -string '-publish-dir' "$temp"
+      plutil -insert ProgramArguments.$((next+1)) -string "$worker" "$temp"
     fi
     plutil -insert KeepAlive -bool true "$temp"
     plutil -insert ThrottleInterval -integer 30 "$temp"

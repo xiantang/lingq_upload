@@ -284,11 +284,13 @@ def _error_code(error):
 
 
 @contextmanager
-def upload_attempt(key, title, source, author=None):
+def upload_attempt(key, title, source, author=None, *, admit=None):
     """Record one operation, without holding a database lock over network I/O."""
     upload_status()
     path = os.getenv("LINGQ_ANALYTICS_DB")
     if not path:
+        if admit is not None:
+            raise UploadValidationError("Dashboard uploads require upload history.")
         yield None
         return
 
@@ -300,7 +302,14 @@ def upload_attempt(key, title, source, author=None):
             db.execute("SELECT 1 FROM upload_attempts LIMIT 0")
             db.execute("SELECT 1 FROM upload_chapters LIMIT 0")
             db.execute("SELECT 1 FROM upload_materials LIMIT 0")
-            attempt = _Attempt(db, _account_id(key), title, source, author)
+            account_id = _account_id(key)
+            # Reserve the title and EPUB together. Never hold this transaction
+            # open during a LingQ request.
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                attempt = _Attempt(db, account_id, title, source, author)
+                if admit is not None:
+                    admit(attempt)
             try:
                 yield attempt
                 if not attempt.course_id or not attempt.lesson_ids:

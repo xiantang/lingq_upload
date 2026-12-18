@@ -15,8 +15,9 @@
 <header>
 <div class="wrap flex items-center gap-x-10 flex-wrap">
 <a class="brand flex gap-3 items-center" href="/"><img src="/assets/book.svg" width="34" height="34" alt="">LingQ 课程中心</a>
-<nav aria-label="主导航">
+<nav aria-label="主导航"{{if .CanPublish}} class="publish-nav"{{end}}>
 <a href="/courses" {{if or (eq .Section "/") (eq .Section "/courses") (eq .Section "/lessons") .Course.ID}}aria-current="page"{{end}}>课程库</a>
+{{if .CanPublish}}<a href="/publish" hx-boost="false" {{if .Publishing}}aria-current="page"{{end}}>上传课程</a>{{end}}
 <a href="/discovery" {{if or (eq .Section "/discovery") (eq .Section "/discovery/weekly")}}aria-current="page"{{end}}>资源发现</a>
 <a href="/trending" {{if eq .Section "/trending"}}aria-current="page"{{end}}>热度排行</a>
 <a href="/performance" {{if eq .Section "/performance"}}aria-current="page"{{end}}>内容表现</a>
@@ -28,7 +29,7 @@
 <a href="/jobs" {{if eq .Section "/jobs"}}aria-current="page"{{end}}>定时任务</a>
 </nav>
 <span class="ml-auto text-xs text-slate-600 flex items-center gap-2">
-<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>只读</span>
+<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>{{if .CanPublish}}可上传{{else}}只读{{end}}</span>
 </div>
 </header>
 <main class="wrap" id="main" tabindex="-1">
@@ -41,6 +42,7 @@
 {{else if eq .Section "/discovery"}}{{template "discovery" .Discovery}}
 {{else if eq .Section "/discovery/weekly"}}{{template "discovery-weekly" .Discovery}}
 {{else if eq .Section "/jobs"}}{{template "jobs" .}}
+{{else if .Publishing}}{{template "publish" .Publishing}}
 {{else if .RightsCourse.ID}}{{template "rights-detail" .}}
 {{else if .Course.ID}}{{template "detail" .}}
 {{else}}
@@ -53,6 +55,7 @@
 {{template "reviews" .Rights}}
 {{else if eq .Section "/lessons"}}{{template "lessons" .}}
 {{else if eq .Section "/uploads"}}
+{{if .CanPublish}}<p class="mb-4"><a class="link" href="/publish" hx-boost="false">上传课程 →</a></p>{{end}}
 {{template "uploads" .}}
 {{else if eq .Section "/reports"}}
 {{template "operations" .}}
@@ -76,6 +79,7 @@
 <div class="my-5 flex flex-wrap items-center gap-4 text-slate-600 text-sm">
 {{template "badge" .Course.Visibility}} <span>ID {{.Course.ID}}</span><span>{{or .Course.Level "难度未知"}}</span><span>{{.Course.Lessons}} 节课</span><span>{{num .Course.Views}} 次累计浏览</span>
 {{template "lingq-course" .Course.ID}}
+{{if .CanPublish}}<a class="link" href="/publish/course/{{.Course.ID}}" hx-boost="false">管理可见范围 →</a>{{end}}
 <a class="link" href="/reviews/{{.Course.ID}}">版权证据与审核历史 →</a>
 {{range .Lessons}}{{if eq .Visibility "shared"}}<a class="link" href="/chapters?course={{$.Course.ID}}">查看章节对比 →</a>{{break}}{{end}}{{end}}</div>
 <dl class="course-facts card">

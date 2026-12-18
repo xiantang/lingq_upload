@@ -194,6 +194,16 @@ dashboard_install 0
 [[ $(plutil -extract ProgramArguments.6 raw "$plist") == "$TAILSCALE_PEER" ]]
 [[ $(plutil -extract ProgramArguments.7 raw "$plist") == -review ]]
 [[ $(plutil -extract ProgramArguments.8 raw "$plist") == "$dir/discovery-reviews" ]]
+# Publishing requires an explicit flag and a prepared private worker.
+if DASHBOARD_PUBLISH=1 dashboard_install 0; then exit 1; else [[ $? == 2 ]]; fi
+mkdir -p "$dir/publisher/venv/bin"
+touch "$dir/publisher/read-key" "$dir/publisher/dashboard_upload.py" "$dir/publisher/venv/bin/python"
+chmod 700 "$dir/publisher/read-key" "$dir/publisher/venv/bin/python"
+DASHBOARD_PUBLISH=1 dashboard_install 0
+[[ $(plutil -extract ProgramArguments.9 raw "$plist") == -publish-dir ]]
+[[ $(plutil -extract ProgramArguments.10 raw "$plist") == "$dir/publisher" ]]
+dashboard_install 0
+if grep -qE 'publish-dir|APIKey|dummy-secret' "$plist"; then exit 1; fi
 if dashboard_install 5; then exit 1; else [[ $? == 5 ]]; fi
 [[ ! -e $HOME/loaded && $(wc -l < "$HOME/attempts") -eq 3 && $(wc -l < "$HOME/delays") -eq 2 ]]
 # A new install and unrelated errors both fail immediately.

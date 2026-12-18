@@ -325,3 +325,66 @@ a.discovery-source>span{color:#2458bf}
  .graded-summary div{flex-direction:column;gap:2px}
  .graded-summary dt,.graded-check time{font-size:12px}
 }
+
+/* Private uploads and course visibility */
+@media(min-width:1141px){
+  nav.publish-nav{gap:clamp(12px,1.5vw,20px)}
+}
+@media(max-width:640px){
+  header nav.publish-nav{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+.publish{max-width:1050px;margin-inline:auto;overflow-wrap:anywhere}
+.publish-grid,.publish-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.publish-panel,.publish-job{padding:24px}
+.publish-panel,.publish form,.publish-job{display:flex;flex-direction:column;align-items:stretch;gap:16px}
+.publish-panel,.publish-job{margin-bottom:20px}
+.publish h1{margin-bottom:20px}
+.publish .report-head h1{margin:0}
+.publish-row,.publish-absent{display:flex;align-items:center;flex-wrap:wrap;gap:10px 18px}
+.publish-row,.publish-panel p,.publish ul,.publish-review p{color:#526277;font-size:14px;line-height:1.65}
+.publish-step{display:inline-grid;place-items:center;border-radius:8px;color:#1e50bc;background:#e6efff;font-size:14px;width:28px;height:28px;margin-right:10px}
+.publish form{padding:0;min-width:0;font-size:14px}
+.publish-panel form{flex:auto}
+.publish form>label,.publish legend,.publish-fields label{font-weight:500}
+.publish legend{margin-bottom:10px}
+.publish :is(input[type=text],select,textarea){display:block;min-width:0;width:100%;padding:10px 12px;height:auto;margin-top:7px;background:white;font-size:16px;font-weight:400;border:1px solid #cbd5e1;border-radius:8px}
+.publish input[readonly]{background:#f3f6fa;color:#53657b}
+.publish .publish-files{display:block;padding:14px 16px;background:#f8faff;border:1px dashed #93afd9;border-radius:10px;cursor:pointer}
+.publish .publish-files:hover{border-color:#1e50bc}
+.publish input[type=file]{display:block;min-width:0;max-width:100%;padding:0;margin-top:8px;height:auto;border:0;color:#53657b;text-overflow:ellipsis;cursor:pointer;background:transparent}
+.publish input::file-selector-button{padding:8px 12px;background:#e1ebff;color:#1747a8;border:0;border-radius:6px;margin-right:10px;cursor:pointer}
+.publish ul{list-style:disc;padding-left:20px}
+.publish li+li{margin-top:4px}
+.publish button{min-height:44px;align-self:flex-start;margin-top:auto}
+.publish button:disabled{background:#e2e8f0;border-color:#e2e8f0;color:#53657b;cursor:not-allowed}
+.publish-secondary:enabled{background:white;border-color:#9ab5f2;color:#1e50bc}
+.publish-secondary:enabled:hover{background:#eef4ff}
+.publish .publish-selected{color:#075b4a;margin-top:-8px}
+.publish .publish-confirm,.publish-options label,.publish-absent label{display:flex;align-items:flex-start;gap:10px;cursor:pointer}
+.publish .publish-confirm{line-height:1.65;font-weight:400}
+.publish :is(input[type=radio],input[type=checkbox]){flex:none;width:18px;height:18px;padding:0;margin:2px 0 0;accent-color:#1d4ed8;cursor:pointer}
+.publish-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.publish-options label{padding:16px;line-height:1.6;border:1px solid #d7dfeb;border-radius:12px}
+.publish-options label:has(:checked){border-color:#356bd6;background:#f0f6ff;color:#1746a4}
+.publish-options label:has(:disabled){background:#f5f7fb;color:#64748b;border-color:#e1e7f0;cursor:not-allowed}
+.publish-options small{font-size:13px;color:#53657b}
+.publish-review summary{padding:18px 24px;font-weight:600;cursor:pointer}
+.publish-review form{padding:20px 24px 24px;border-top:1px solid #e2e8f0}
+.publish-review .note{margin-top:-12px;font-size:13px}
+.publish-review .publish-warning{color:#854c00;font-size:13px;margin-bottom:12px}
+.publish-job{gap:8px;background:#f8faff;border-left:4px solid #4073d7}
+.publish-job .result{font-size:15px;color:#244a89}
+.publish-job .result:is(.failed,.invalid){color:#a62736}
+.publish-job .result:is(.duplicate,.incomplete,.uncertain,.changed,.source,.pending){color:#8a4c00}
+.publish-job .result:is(.private,.external,.shared){color:#00785f;background:none}
+.publish-job .publish-row:empty{display:none}
+@media(max-width:820px){
+  .publish-grid,.publish-fields,.publish-options{grid-template-columns:minmax(0,1fr);gap:12px}
+  .publish-panel,.publish-job,.publish-review summary,.publish-review form{padding:16px}
+  .publish-panel,.publish-job{margin-bottom:14px}
+  .publish-grid{gap:0}
+  .publish h1{font-size:24px}
+  .publish-options label{padding:12px}
+  .publish button{width:100%}
+  .publish-absent{align-items:flex-start;flex-direction:column;gap:12px}
+}

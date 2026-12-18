@@ -54,6 +54,37 @@ material. The dashboard sends no API key or lesson text with the link.
 Refresh to see a new snapshot or upload attempt. All pages work
 without JavaScript. HTMX enhances navigation and search when enabled.
 
+## Upload a course
+
+After [enabling uploads](../docs/launchd.md#enable-course-uploads), open
+`/publish` on an authorized device. A complete English catalog sync is required.
+
+1. Pick a prepared book, or select a flat set of files together. Use
+   `metadata.json` with at least a title, one EPUB, 1–256 chapter MP3s in
+   numbered order and an optional `cover.jpg` or `cover.png`. For example,
+   `{"title":"My story","level":"Beginner 2","tags":["fiction"]}`.
+   Staging saves the files in the Mac's media directory. The combined limit
+   is 1 GiB. Staged books stay there for inspection.
+2. Check the book, confirm the private upload and refresh the latest operation.
+   The worker checks the account, previous attempts, private catalog, public
+   title search, chapter pairing and the final visibility of every lesson.
+   A potential duplicate or incomplete public search blocks the upload.
+3. Open **管理可见范围** on a course. Confirm a separate change to Private,
+   External or Shared. External requires a source or video URL on every
+   lesson and no hosted audio. A book with uploaded MP3s cannot be made
+   link-only by changing its status.
+4. Before Shared, record the evidence for the text, edition, translation,
+   recording and cover, including attribution requirements. The dashboard
+   requires a worldwide review for commercial distribution. Use the
+   [scoped CLI](../docs/rights.md) for separate evidence per asset.
+   A saved review does not submit anything. Select Shared and confirm
+   separately. LingQ may return Pending while [reviewing the submission](https://forum.lingq.com/t/copyright-sharing-imported-content/2622123).
+
+A change in observed course or lesson visibility invalidates the review at
+the next sync. Check the new version before approving another submission.
+The comparison uses observed metadata and local fingerprints. Remote edits
+that preserve those fields may require manual verification.
+
 ## Review discovery results
 
 After [collecting catalog metadata](../README.md#discover-books-and-recordings),

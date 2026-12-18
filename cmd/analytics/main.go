@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,21 +38,33 @@ func run(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("analytics "+command, flag.ContinueOnError)
 	path := flags.String("db", ".lingq/analytics.sqlite", "local SQLite database path")
 	var file, language string
-	var account int64
+	var account, course int64
 	switch command {
 	case "reconcile", "revenue":
 		flags.Int64Var(&account, "account", 0, "LingQ account ID")
 		if command == "reconcile" {
 			flags.StringVar(&file, "file", "", "private reconciliation JSON file")
 		}
-	case "backup", "restore", "import", "review-rights":
+	case "rights", "review-rights":
+		flags.Func("course", "single English course ID, including private or external courses", func(value string) error {
+			id, err := strconv.ParseInt(value, 10, 64)
+			if err != nil || id <= 0 || course != 0 {
+				return errors.New("expected one positive course ID")
+			}
+			course = id
+			return nil
+		})
+		if command == "review-rights" {
+			flags.StringVar(&file, "file", "", "private rights review JSON file")
+		}
+	case "backup", "restore", "import":
 		flags.StringVar(&file, "file", "", "backup database or import JSON file")
 	case "sync", "daily":
 		flags.StringVar(&language, "language", "en", "LingQ language code")
 		if command == "daily" {
 			flags.Int64Var(&account, "account", 0, "LingQ account ID")
 		}
-	case "init", "validate", "points", "rights":
+	case "init", "validate", "points":
 	default:
 		return errors.New("expected init, sync, import, points, reconcile, revenue, rights, review-rights, daily, validate, backup or restore")
 	}
@@ -115,7 +128,12 @@ func run(ctx context.Context, args []string) error {
 	case "import":
 		return importFile(ctx, db, file)
 	case "rights":
-		register, err := db.Rights(ctx)
+		var register storage.RightsReport
+		if course != 0 {
+			register, err = db.RightsForCourse(ctx, course)
+		} else {
+			register, err = db.Rights(ctx)
+		}
 		if err != nil {
 			return err
 		}
@@ -126,6 +144,9 @@ func run(ctx context.Context, args []string) error {
 		data, err := os.ReadFile(file)
 		if err != nil {
 			return fmt.Errorf("read private reviews: %w", err)
+		}
+		if course != 0 {
+			return db.ImportCourseRights(ctx, course, data)
 		}
 		return db.ImportRights(ctx, data)
 	case "backup":

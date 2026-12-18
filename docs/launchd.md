@@ -146,12 +146,11 @@ monthly report creation and catch-up, and disable without changing the real job.
 
 ## Dashboard service
 
-The [dashboard](../web/README.md) reads the same database and needs no LingQ
+By default the [dashboard](../web/README.md) reads the same database and needs no LingQ
 credential. Install it after initializing the database. It runs at login and
 restarts automatically. By default it listens only on http://127.0.0.1:8765/.
 Any local process can read the dashboard. Use a trusted Mac. The dashboard
-clears inherited `APIKey` before opening SQLite. Keep the key in the sync
-environment only. Never put it in dashboard flags, URLs, search fields,
+clears inherited `APIKey` before opening SQLite. Only the sync process and explicitly enabled publishing worker need the key. Never put it in dashboard flags, URLs, search fields,
 browser storage or logs. The status command prints private overview data,
 so run it in a private terminal.
 
@@ -207,8 +206,40 @@ no login, session cookie or independent expiry timer. It checks the socket
 source and Host on every request, including HTML, API and asset requests.
 The additional listener accepts only the configured peers and the server
 itself. Forwarded headers and cookies grant no access. Anyone using a
-trusted device can read private history. Only GET and HEAD are supported.
-The service exposes no local file download or state-changing endpoint.
+trusted device can read private history. The default service accepts only GET and HEAD. The optional publishing
+configuration below also accepts POST on its form routes. The analytics JSON
+API remains read-only in both modes.
+
+### Enable course uploads
+
+Anyone with loopback access or on an allowed Tailscale device gains the ability
+to stage files, record rights decisions, upload courses and change visibility.
+Only enable this on a trusted Mac with your own devices. Keep the same
+`TAILSCALE_IP` and `TAILSCALE_PEER` settings as the original installation.
+
+After the first complete English sync, build the dashboard and analytics
+binaries from the same revision. The worker reads the existing owner-only
+`~/.config/lingq/env.zsh` (mode 600) for each confirmed operation.
+The media directory must be separate from the runtime and database.
+
+```sh
+export LINGQ_MEDIA_ROOT="$HOME/project/lingq_upload/downloads"
+export TAILSCALE_IP="$server" TAILSCALE_PEER="$laptop,$phone"
+deploy/launchd/publisher.sh "$dir"
+DASHBOARD_PUBLISH=1 deploy/launchd/dashboard.sh install "$dir"
+```
+
+The first command script creates a private Python virtual environment using
+`python3` or the executable specified in `PYTHON`. Rerun it after updating
+upload scripts or dependencies, while no job is running. The installer adds
+`-publish-dir "$dir/publisher"` to the dashboard arguments. It never stores a
+token in the plist. For loopback only, omit the Tailscale variables.
+
+Open [the upload page](../web/README.md#upload-a-course) on the authorized device.
+The latest job result is kept in the private worker directory. Closing the browser
+does not cancel a job. If the service stops mid-operation, verify the outcome
+on LingQ and in the upload history before trying again. To turn off writes,
+reinstall with the same listener settings and `DASHBOARD_PUBLISH=0`.
 
 ### Revoke access
 

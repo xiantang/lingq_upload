@@ -252,7 +252,7 @@ def load_metadata(metadata_path, overrides=None):
         'title': data.get('title', ''),
         'description': data.get('description', ''),
         'level': data.get('level', ''),
-        'tags': data.get('tags', []),
+        'tags': data.get('tags') or [],
         'author': data.get('author', ''),
         "source": book_source(data),
     }
@@ -555,8 +555,8 @@ def _upload_prepared(collectionID, lessons, cover, attempt):
     return lesson_ids
 
 
-def main():
-    args = parser.parse_args()
+def main(argv=None, *, dashboard=None):
+    args = parser.parse_args(argv)
     try:
         upload_status()
     except ValueError as error:
@@ -629,9 +629,17 @@ def main():
         tags = metadata['tags']
         source = metadata["source"]
         source_url = "https://english-e-reader.net" if source == "English-e-reader" else ""
-        with upload_attempt(key, title, source, metadata["author"]) as attempt:
+
+        def admit(attempt):
+            if dashboard is not None:
+                dashboard.reserve(attempt, metadata, epub_digest)
+            attempt.material(0, "epub", path=files["epub"], digest=epub_digest)
+
+        with upload_attempt(
+            key, title, source, metadata["author"],
+            admit=admit if dashboard is not None or headings is not None else None,
+        ) as attempt:
             if attempt is not None:
-                attempt.material(0, "epub", path=files["epub"], digest=epub_digest)
                 _record_book(attempt, headings, lessons, cover)
             logger.info(f"Creating collection: {title}")
             aliases = list(args.search_title)
@@ -655,13 +663,19 @@ def main():
 
             logger.info("Generating timestamps for lessons")
             generate_timestamp_for_course(collectionID, lesson_ids=lesson_ids, attempt=attempt)
+            if dashboard is not None:
+                dashboard.verify(key)
 
         logger.info("Book upload completed successfully")
         
     except FileNotFoundError as e:
+        if dashboard is not None:
+            raise
         logger.error(f"File discovery failed: {e}")
         sys.exit(1)
     except ValueError as e:
+        if dashboard is not None:
+            raise
         logger.error(f"Upload validation failed: {e}")
         sys.exit(1)
     except Exception as e:

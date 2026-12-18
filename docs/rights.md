@@ -37,11 +37,37 @@ db=.lingq/analytics.sqlite
 go run ./cmd/analytics rights -db "$db" > .lingq/rights.json
 ```
 
+### Review a private or external course before sharing
+
+Use the same `-course` ID on export and import to review a single course
+in the latest complete English catalog. Replace `42` with its LingQ course
+ID. Run the export first, then check the account and edit the five asset
+records as described below.
+
+```sh
+go run ./cmd/analytics rights -db "$db" -course 42 > .lingq/course-42.json
+```
+
+After reviewing the evidence, save your decisions locally.
+
+```sh
+go run ./cmd/analytics review-rights -db "$db" -course 42 -file .lingq/course-42.json
+go run ./cmd/analytics rights -db "$db" -course 42 > .lingq/course-42-checked.json
+```
+
+The file must contain exactly that course and its exported `scope`, even for
+an unverified note. The default audit still covers only shared courses and
+courses with shared lessons. Importing decisions leaves visibility unchanged.
+After a visibility change appears in a snapshot, export the new scope and
+review it before any further sharing.
+
+### Edit the asset records
+
 Check `account_id`, `as_of` and each course ID before editing. Keep the course
 `scope` and each asset's `revision` unchanged. Edit the full export or keep only
 the courses and assets you want to update. Each supplied asset replaces its
 previous record. Omitted assets keep their records. Only unverified entries
-may omit `scope`. This fictional entry records a source while the recording
+in the default audit may omit `scope`. This fictional entry records a source while the recording
 permission remains unknown.
 
 ```json
