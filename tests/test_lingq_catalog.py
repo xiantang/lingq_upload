@@ -99,6 +99,16 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaisesRegex(UploadValidationError, "/library/course/21"):
             require_no_public_duplicate(KEY, TITLE)
 
+    def test_one_word_book_with_legacy_author_suffix(self):
+        for title, result in (("Aladdin", "Aladdin - Ruth Hobart"),
+                              ("The Interpreter", "The Interpreter — Charles Randolph"),
+                              ("Aladdin - Ruth Hobart - English-e-reader", "Aladdin – Ruth Hobart")):
+            with self.subTest(title=title):
+                self.get.return_value = page(course(result))
+                self.assertEqual(check_public_title(KEY, title), PublicCheck("match", 21))
+        self.get.side_effect = [page(course("Aladdin returns - Story time")), page()]
+        self.assertEqual(check_public_title(KEY, "Aladdin"), PublicCheck("no_match"))
+
     def test_searches_alternate_title(self):
         def search(url, *, params, **kwargs):
             if params["q"] == "Captain Grey" and params["type"] == "collection":

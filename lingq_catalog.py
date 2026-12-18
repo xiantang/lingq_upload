@@ -75,6 +75,11 @@ def _matches(value, titles):
     text = _normalize(value)
     if not text:
         raise ValueError
+    # Legacy uploads often use "Book - Author". A spaced dash provides a
+    # boundary for one-word titles without matching every mention of a word.
+    parts = re.split(r"\s+[-–—]\s+", value, maxsplit=1)
+    if len(parts) == 2 and _normalize(parts[0]) in titles:
+        return True
     for title in titles:
         if text == title or text.startswith(f"{title} by "):
             return True
